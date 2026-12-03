@@ -54,7 +54,7 @@
           <button id="btn-home-sound-test" class="btn btn-ghost btn-sm">🔊 Sound Settings &amp; Test</button>
           <div class="home-footer-meta">
             <span class="muted">Works 100% offline • Auto-saves progress</span>
-            <span id="app-version" class="app-version" aria-label="Application version">v0.0.2</span>
+            <span id="app-version" class="app-version" aria-label="Application version">v0.0.3</span>
           </div>
         </footer>
       </div>
@@ -159,6 +159,14 @@
               <div class="form-field">
                 <label for="input-rebuy-cost">Rebuy Cost</label>
                 <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-rebuy-cost" class="input" autocomplete="off" />
+              </div>
+
+              <div class="form-field full rebuy-progressive-field">
+                <label class="checkbox-label" for="chk-progressive-rebuy">
+                  <input type="checkbox" id="chk-progressive-rebuy" />
+                  <span>Progressive rebuy</span>
+                </label>
+                <p id="progressive-rebuy-hint" class="muted small rebuy-progressive-hint hidden"></p>
               </div>
             </div>
           </div>

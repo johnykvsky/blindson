@@ -82,6 +82,25 @@
     return Math.max(1, Number(item.durationMin) || 1) * 60 * 1000;
   }
 
+  function getNextRebuyCost(currentRebuys, config) {
+    const base = Math.max(0, Number(config && config.rebuyCost) || 0);
+    const count = Math.max(0, Math.floor(Number(currentRebuys) || 0));
+    if (config && config.progressiveRebuy) {
+      return base * (count + 1);
+    }
+    return base;
+  }
+
+  function getPlayerRebuyTotal(rebuyCount, config) {
+    const base = Math.max(0, Number(config && config.rebuyCost) || 0);
+    const count = Math.max(0, Math.floor(Number(rebuyCount) || 0));
+    if (count === 0 || base === 0) return 0;
+    if (config && config.progressiveRebuy) {
+      return (base * count * (count + 1)) / 2;
+    }
+    return count * base;
+  }
+
   function createPlayer(name, seatNumber) {
     return {
       id: Defaults.uid('plr'),
@@ -137,6 +156,7 @@
           return null;
         }
         parsed.config.timeline = normalizeTimeline(parsed.config.timeline);
+        parsed.config.progressiveRebuy = !!parsed.config.progressiveRebuy;
         if (!parsed.stackCheckups || typeof parsed.stackCheckups !== 'object') {
           parsed.stackCheckups = {};
         }
@@ -525,10 +545,12 @@
       const avgStackBB = currentBB > 0 ? avgStack / currentBB : 0;
 
       const buyIn = Math.max(0, Number(cfg.buyIn) || 0);
-      const rebuyCost = Math.max(0, Number(cfg.rebuyCost) || 0);
       const bountyVal = Math.max(0, Number(cfg.bountyValue) || 0);
 
-      const mainPrizePool = totalPlayers * buyIn + totalRebuys * rebuyCost;
+      const totalRebuyAmount = players.reduce(function (sum, p) {
+        return sum + getPlayerRebuyTotal(p.rebuys || 0, cfg);
+      }, 0);
+      const mainPrizePool = totalPlayers * buyIn + totalRebuyAmount;
       const totalBountiesClaimed = players.reduce(function (sum, p) {
         return sum + (p.bountiesWon || 0);
       }, 0);
@@ -558,5 +580,7 @@
     createEmptyState: createEmptyState,
     createPlayer: createPlayer,
     getItemDurationMs: getItemDurationMs,
+    getNextRebuyCost: getNextRebuyCost,
+    getPlayerRebuyTotal: getPlayerRebuyTotal,
   };
 })(window);

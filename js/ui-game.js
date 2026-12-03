@@ -371,6 +371,9 @@
         return (b.eliminatedAt || 0) - (a.eliminatedAt || 0);
       });
 
+    const isProgressive = !!cfg.progressiveRebuy;
+    const hasRebuyCost = (Number(cfg.rebuyCost) || 0) > 0;
+
     activeUl.innerHTML = '';
     if (activePlayers.length === 0) {
       activeUl.innerHTML =
@@ -383,6 +386,17 @@
         const bountyCash = hasBounty
           ? Util.formatMoney(p.bountiesWon * (Number(cfg.bountyValue) || 0))
           : '';
+        const nextRebuyNum = (p.rebuys || 0) + 1;
+        const nextRebuyCost = Blindson.State.getNextRebuyCost(p.rebuys || 0, cfg);
+        const rebuyTotal = Blindson.State.getPlayerRebuyTotal(p.rebuys || 0, cfg);
+        const rebuyBtnText =
+          isProgressive && hasRebuyCost
+            ? '+Rebuy (' + Util.formatMoney(nextRebuyCost) + ')'
+            : '+Rebuy';
+        const rebuyBtnTitle =
+          isProgressive && hasRebuyCost
+            ? 'Add ' + Util.ordinal(nextRebuyNum) + ' rebuy (' + Util.formatMoney(nextRebuyCost) + ')'
+            : 'Add Rebuy';
 
         li.innerHTML =
           '<div class="player-card-top">' +
@@ -395,13 +409,20 @@
           '</span>' +
           '</div>' +
           '<div class="player-card-actions">' +
-          '<button type="button" class="btn btn-secondary btn-xs" data-act="rebuy" title="Add Rebuy">+Rebuy</button>' +
+          '<button type="button" class="btn btn-secondary btn-xs" data-act="rebuy" title="' +
+          Util.escapeHtml(rebuyBtnTitle) +
+          '">' +
+          Util.escapeHtml(rebuyBtnText) +
+          '</button>' +
           '<button type="button" class="btn btn-danger btn-xs" data-act="ko" title="Knock out player">KO</button>' +
           '</div>' +
           '</div>' +
           '<div class="player-card-badges">' +
           (p.rebuys > 0
-            ? '<span class="mini-tag mini-tag-rebuy">Rebuys: ' + p.rebuys + '</span>'
+            ? '<span class="mini-tag mini-tag-rebuy">Rebuys: ' +
+              p.rebuys +
+              (isProgressive && hasRebuyCost ? ' (' + Util.formatMoney(rebuyTotal) + ')' : '') +
+              '</span>'
             : '') +
           (hasBounty
             ? '<span class="mini-tag mini-tag-bounty">🎯 ' +
@@ -415,8 +436,22 @@
           openKnockoutModal(p.id);
         });
         li.querySelector('[data-act="rebuy"]').addEventListener('click', function () {
+          const rebuyNum = (p.rebuys || 0) + 1;
+          const cost = Blindson.State.getNextRebuyCost(p.rebuys || 0, Store.state.config);
           Store.recordRebuy(p.id);
-          Util.toast('Recorded rebuy for ' + p.name);
+          if (Store.state.config.progressiveRebuy && (Number(Store.state.config.rebuyCost) || 0) > 0) {
+            Util.toast(
+              'Recorded ' +
+                Util.ordinal(rebuyNum) +
+                ' rebuy for ' +
+                p.name +
+                ' (' +
+                Util.formatMoney(cost) +
+                ')'
+            );
+          } else {
+            Util.toast('Recorded rebuy for ' + p.name);
+          }
         });
 
         activeUl.appendChild(li);
@@ -431,6 +466,22 @@
             return x.id === p.knockedOutBy;
           })
         : null;
+      const nextRebuyNum = (p.rebuys || 0) + 1;
+      const nextRebuyCost = Blindson.State.getNextRebuyCost(p.rebuys || 0, cfg);
+      const rebuyTotal = Blindson.State.getPlayerRebuyTotal(p.rebuys || 0, cfg);
+      const reenterBtnText =
+        isProgressive && hasRebuyCost
+          ? 'Re-enter (' + Util.formatMoney(nextRebuyCost) + ')'
+          : 'Re-enter';
+      const reenterBtnTitle =
+        isProgressive && hasRebuyCost
+          ? 'Re-enter with ' +
+            Util.ordinal(nextRebuyNum) +
+            ' rebuy (' +
+            Util.formatMoney(nextRebuyCost) +
+            ')'
+          : 'Re-enter with a rebuy';
+
       const li = document.createElement('li');
       li.className = 'game-player-card eliminated';
       li.innerHTML =
@@ -443,19 +494,41 @@
         Util.escapeHtml(p.name) +
         '</span>' +
         '</div>' +
-        '<button type="button" class="btn btn-ghost btn-xs" data-act="reenter" title="Re-enter with a rebuy">Re-enter</button>' +
+        '<button type="button" class="btn btn-ghost btn-xs" data-act="reenter" title="' +
+        Util.escapeHtml(reenterBtnTitle) +
+        '">' +
+        Util.escapeHtml(reenterBtnText) +
+        '</button>' +
         '</div>' +
         '<div class="player-card-badges">' +
         (killer ? '<span class="mini-tag">KO by ' + Util.escapeHtml(killer.name) + '</span>' : '') +
-        (p.rebuys > 0 ? '<span class="mini-tag mini-tag-rebuy">Rebuys: ' + p.rebuys + '</span>' : '') +
+        (p.rebuys > 0
+          ? '<span class="mini-tag mini-tag-rebuy">Rebuys: ' +
+            p.rebuys +
+            (isProgressive && hasRebuyCost ? ' (' + Util.formatMoney(rebuyTotal) + ')' : '') +
+            '</span>'
+          : '') +
         (hasBounty && p.bountiesWon > 0
           ? '<span class="mini-tag mini-tag-bounty">🎯 ' + p.bountiesWon + '</span>'
           : '') +
         '</div>';
 
       li.querySelector('[data-act="reenter"]').addEventListener('click', function () {
+        const rebuyNum = (p.rebuys || 0) + 1;
+        const cost = Blindson.State.getNextRebuyCost(p.rebuys || 0, Store.state.config);
         Store.recordRebuy(p.id);
-        Util.toast(p.name + ' re-entered the tournament (+1 rebuy)');
+        if (Store.state.config.progressiveRebuy && (Number(Store.state.config.rebuyCost) || 0) > 0) {
+          Util.toast(
+            p.name +
+              ' re-entered (' +
+              Util.ordinal(rebuyNum) +
+              ' rebuy: ' +
+              Util.formatMoney(cost) +
+              ')'
+          );
+        } else {
+          Util.toast(p.name + ' re-entered the tournament (+1 rebuy)');
+        }
       });
 
       elimUl.appendChild(li);
@@ -501,13 +574,23 @@
     rebuyChk.checked = false;
 
     const explain = document.getElementById('ko-rebuy-explain');
+    const isProgressive = !!state.config.progressiveRebuy;
+    const hasRebuyCost = (Number(state.config.rebuyCost) || 0) > 0;
+    const nextRebuyNum = (victim.rebuys || 0) + 1;
+    const nextRebuyCost = Blindson.State.getNextRebuyCost(victim.rebuys || 0, state.config);
+    const rebuyDesc =
+      isProgressive && hasRebuyCost
+        ? Util.ordinal(nextRebuyNum) + ' rebuy (' + Util.formatMoney(nextRebuyCost) + ')'
+        : '+1 rebuy';
     if ((Number(state.config.bountyValue) || 0) > 0) {
       explain.textContent =
         'Eliminator receives the ' +
         Util.formatMoney(state.config.bountyValue) +
-        ' bounty from this player; player stays active with +1 rebuy.';
+        ' bounty from this player; player stays active with ' +
+        rebuyDesc +
+        '.';
     } else {
-      explain.textContent = 'Player stays active with +1 rebuy added.';
+      explain.textContent = 'Player stays active with ' + rebuyDesc + ' added.';
     }
 
     Util.openModal('modal-ko');
@@ -862,13 +945,25 @@
         ? Store.state.players.find(function (p) { return p.id === killerId; })
         : null;
 
+      const nextRebuyNum = victim ? (victim.rebuys || 0) + 1 : 1;
+      const nextRebuyCost = victim
+        ? Blindson.State.getNextRebuyCost(victim.rebuys || 0, Store.state.config)
+        : 0;
+
       Store.recordKnockout(koVictimId, killerId, immediateRebuy);
       Util.closeModal('modal-ko');
 
       if (immediateRebuy) {
+        const isProgressive = !!Store.state.config.progressiveRebuy;
+        const hasRebuyCost = (Number(Store.state.config.rebuyCost) || 0) > 0;
+        const rebuyInfo =
+          isProgressive && hasRebuyCost
+            ? ' (' + Util.ordinal(nextRebuyNum) + ' rebuy: ' + Util.formatMoney(nextRebuyCost) + ')'
+            : '';
         Util.toast(
           victim.name +
             ' rebought immediately' +
+            rebuyInfo +
             (killer && (Number(Store.state.config.bountyValue) || 0) > 0
               ? ' • Bounty to ' + killer.name
               : '')

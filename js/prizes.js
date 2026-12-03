@@ -401,7 +401,6 @@
   function buildSettlement(state, winnerIds, prizeAmounts) {
     const cfg = state.config;
     const buyIn = Math.max(0, Number(cfg.buyIn) || 0);
-    const rebuyCost = Math.max(0, Number(cfg.rebuyCost) || 0);
     const bountyVal = Math.max(0, Number(cfg.bountyValue) || 0);
 
     // Determine ordered standings: chosen winners first, then remaining players
@@ -433,8 +432,9 @@
     const rows = ordered.map(function (entry) {
       const p = entry.player;
       const rebuys = p.rebuys || 0;
+      const rebuyTotal = Blindson.State.getPlayerRebuyTotal(rebuys, cfg);
       const bountiesPaidCount = bountyVal > 0 ? (p.bountiesPaid || 0) : 0;
-      const invested = buyIn + rebuys * rebuyCost + bountiesPaidCount * bountyVal;
+      const invested = buyIn + rebuyTotal + bountiesPaidCount * bountyVal;
 
       const bountiesKO = p.bountiesWon || 0;
       const bountyWonAmount = bountyVal > 0 ? bountiesKO * bountyVal : 0;

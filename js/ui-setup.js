@@ -491,6 +491,33 @@
     });
   }
 
+  function renderProgressiveRebuyHint() {
+    const cfg = Store.state.config;
+    const hintEl = document.getElementById('progressive-rebuy-hint');
+    if (!hintEl) return;
+    if (!cfg.progressiveRebuy) {
+      hintEl.classList.add('hidden');
+      hintEl.textContent = '';
+      return;
+    }
+    const base = Math.max(0, Number(cfg.rebuyCost) || 0);
+    if (base > 0) {
+      hintEl.textContent =
+        '1st: ' +
+        formatMoney(base) +
+        ' • 2nd: ' +
+        formatMoney(base * 2) +
+        ' • 3rd: ' +
+        formatMoney(base * 3) +
+        ' • 4th: ' +
+        formatMoney(base * 4) +
+        '…';
+    } else {
+      hintEl.textContent = 'Each rebuy adds the base rebuy cost (1×, 2×, 3×, 4×…).';
+    }
+    hintEl.classList.remove('hidden');
+  }
+
   function renderSetupView() {
     const cfg = Store.state.config;
     const isQuick = cfg.mode === 'quick';
@@ -515,6 +542,10 @@
     document.getElementById('input-buyin').value = cfg.buyIn;
     document.getElementById('input-rebuy-cost').value = cfg.rebuyCost;
     document.getElementById('input-bounty-value').value = cfg.bountyValue;
+    rebuySyncedWithBuyIn = cfg.rebuyCost === cfg.buyIn;
+    const progRebuyChk = document.getElementById('chk-progressive-rebuy');
+    if (progRebuyChk) progRebuyChk.checked = !!cfg.progressiveRebuy;
+    renderProgressiveRebuyHint();
 
     renderPresetsDropdown();
 
@@ -765,6 +796,7 @@
       if (rebuySyncedWithBuyIn) {
         Store.state.config.rebuyCost = val;
         rebuyInp.value = String(val);
+        renderProgressiveRebuyHint();
       }
     });
     buyInInp.addEventListener('blur', function () {
@@ -775,10 +807,20 @@
       const val = Math.max(0, parseInt(e.target.value, 10) || 0);
       Store.state.config.rebuyCost = val;
       rebuySyncedWithBuyIn = val === Store.state.config.buyIn;
+      renderProgressiveRebuyHint();
     });
     rebuyInp.addEventListener('blur', function () {
       rebuyInp.value = String(Store.state.config.rebuyCost);
+      renderProgressiveRebuyHint();
     });
+
+    const progRebuyChk = document.getElementById('chk-progressive-rebuy');
+    if (progRebuyChk) {
+      progRebuyChk.addEventListener('change', function (e) {
+        Store.state.config.progressiveRebuy = e.target.checked;
+        renderProgressiveRebuyHint();
+      });
+    }
 
     bountyInp.addEventListener('input', function (e) {
       Store.state.config.bountyValue = Math.max(0, parseInt(e.target.value, 10) || 0);

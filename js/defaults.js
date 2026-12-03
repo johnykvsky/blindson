@@ -36,8 +36,9 @@
       name: 'Home Poker Night',
       anteEnabled: false,
       bountyValue: 0, // per KO, paid by hand when knocked out (0 = no bounty)
-      buyIn: 50,
-      rebuyCost: 50,
+      buyIn: 10,
+      rebuyCost: 10,
+      progressiveRebuy: false,
       startingStack: 1000,
       warnBeforeBlindsUp: true, // 5s warning before blinds go up (enabled by default)
       timeline: createDefaultTimeline(),
@@ -80,7 +81,7 @@
   }
 
   Blindson.Defaults = {
-    APP_VERSION: 'v0.0.2',
+    APP_VERSION: 'v0.0.3',
     STORAGE_KEY_STATE: 'blindson_active_state_v1',
     STORAGE_KEY_PRESETS: 'blindson_custom_presets_v1',
     STORAGE_KEY_AUDIO: 'blindson_audio_prefs_v1',
