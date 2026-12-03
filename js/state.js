@@ -464,7 +464,7 @@
 
       // Fisher-Yates shuffle of available table spaces (1..10, or 1..X if >10 seated)
       for (let i = availableSeats.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Defaults.randomInt(i + 1);
         const tmp = availableSeats[i];
         availableSeats[i] = availableSeats[j];
         availableSeats[j] = tmp;

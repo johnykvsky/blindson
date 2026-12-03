@@ -94,6 +94,35 @@
     return str;
   }
 
+  /**
+   * Cryptographically secure unbiased random integer in [0, maxExclusive).
+   * Uses Web Crypto API (crypto.getRandomValues) with rejection sampling to
+   * eliminate modulo bias, falling back to Math.random() if unavailable.
+   */
+  function randomInt(maxExclusive) {
+    const bound = Math.floor(Number(maxExclusive) || 0);
+    if (bound <= 1) return 0;
+
+    const cryptoObj = global.crypto || global.msCrypto;
+    if (
+      cryptoObj &&
+      typeof cryptoObj.getRandomValues === 'function' &&
+      typeof Uint32Array === 'function'
+    ) {
+      const range = 0x100000000; // 2^32
+      const limit = range - (range % bound);
+      const buf = new Uint32Array(1);
+      let x;
+      do {
+        cryptoObj.getRandomValues(buf);
+        x = buf[0];
+      } while (x >= limit);
+      return x % bound;
+    }
+
+    return Math.floor(Math.random() * bound);
+  }
+
   function getRandomBreakNote(excludeNotes) {
     const excluded = {};
     (excludeNotes || []).forEach(function (n) {
@@ -104,7 +133,7 @@
       return !excluded[note.toLowerCase()];
     });
     const pool = candidates.length > 0 ? candidates : BREAK_NOTES;
-    return pool[Math.floor(Math.random() * pool.length)];
+    return pool[randomInt(pool.length)];
   }
 
   function uid(prefix) {
@@ -199,6 +228,7 @@
     transliterateToAscii: transliterateToAscii,
     stripUnsafeChars: stripUnsafeChars,
     sanitizeText: sanitizeText,
+    randomInt: randomInt,
     getRandomBreakNote: getRandomBreakNote,
     uid: uid,
     createDefaultTimeline: createDefaultTimeline,

@@ -488,10 +488,10 @@ input[type="number"] {
 
 .setup-body {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(340px, 0.95fr);
+  grid-template-columns: minmax(0, 1.75fr) minmax(320px, 0.8fr);
   gap: 20px;
   padding: 20px 24px 40px;
-  max-width: 1480px;
+  max-width: 1520px;
   width: 100%;
   margin: 0 auto;
 }
@@ -544,6 +544,19 @@ input[type="number"] {
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
+}
+
+.setup-schedule-panel .panel-header > div:first-child {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.setup-schedule-panel .preset-bar {
+  flex-shrink: 0;
+}
+
+.setup-schedule-panel .preset-bar select {
+  max-width: 190px;
 }
 
 .schedule-toggles {
@@ -2074,9 +2087,11 @@ input[type="number"] {
     width: 100%;
   }
 
-  .preset-bar select {
+  .preset-bar select,
+  .setup-schedule-panel .preset-bar select {
     flex: 1 1 100%;
     width: 100%;
+    max-width: none;
   }
 
   .preset-bar .btn {

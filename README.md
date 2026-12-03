@@ -38,7 +38,8 @@ No external MP3/WAV files required—all sounds are synthesized in-browser with 
 
 ### Live Tournament & Player Management
 - **Real-Time Stats** — Active/total players, total rebuys, average stack (in chips and Big Blinds), total chips in play, main prize pool, and bounty pool/KOs.
-- **Fast Roster Entry** — Add players one by one or paste a comma-, semicolon-, or newline-separated list; randomize seating with **Shuffle Seats**; add late entries mid-game.
+- **Fast Roster Entry, Fixed Dealer & Seat Shuffling** — Add players one by one or paste a comma-, semicolon-, or newline-separated list (with duplicate prevention and ASCII transliteration); optionally lock a **Dealer** to a fixed seat (`1–10`, expanding to `1–X` for more than 10 seated players—including keeping a knocked-out dealer at their fixed seat or switching dealers mid-game via **♠ Dealer**); redraw table seats before the game or during breaks via **Shuffle Players**; add late entries mid-game.
+  - **Cryptographically Secure Shuffling** — Seat draws use an unbiased **Fisher-Yates shuffle** powered by the browser's **Web Crypto API (`crypto.getRandomValues`)** with rejection sampling (eliminating modulo bias) by default, and automatically fall back to `Math.random()` only on older environments where `crypto.getRandomValues` is unavailable.
 - **Knockouts, Out & Rebuys** — Toggle **Enable Bounty** on/off alongside **Enable Ante** in Tournament Setup. When bounties are enabled, active players show a **KO** button to record eliminations with an eliminator selector (crediting KO bounties) and optional **immediate rebuy**; when bounties are disabled, **KO** is hidden and players can be marked **Out** directly (with Undo and Re-enter support). Supports standalone rebuys (fixed or **Progressive** where each player's 1st, 2nd, 3rd… rebuy escalates by the base rebuy cost) and re-entering eliminated players.
 - **Break Stack Checkups** — On every tournament break, open **Stack Checkup** to enter and edit each player's table chip stack; subsequent breaks show previous checkups as read-only columns alongside new inputs, and **Finish / Prizes** provides a read-only **Show Stack Checkups** history modal.
 - **Undo History** — Up to 30 steps of undo for player, rebuy, late-entry, and knockout actions.
@@ -139,6 +140,7 @@ Blindson stores all data locally in `localStorage` under three keys—nothing is
 ## Browser Compatibility
 
 Works in all modern Chromium, Firefox, and Safari browsers. Optional progressive enhancements:
+- **Web Crypto API (`crypto.getRandomValues`)** — Used by default for cryptographically secure, unbiased seat shuffling (automatically falls back to `Math.random()` if unavailable).
 - **Screen Wake Lock API** — Keeps the display awake while the timer runs (silently skipped if unsupported or denied).
 - **Fullscreen API** — Toggles full-screen table display.
 - **Clipboard API** — Powers the one-click "Copy Summary" button on the final settlement screen.
