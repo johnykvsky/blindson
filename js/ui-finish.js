@@ -416,32 +416,32 @@
         ')';
 
       tr.innerHTML =
-        '<td><strong>' +
+        '<td class="settle-cell-place"><strong>' +
         Util.ordinal(row.place) +
         '</strong></td>' +
-        '<td>' +
+        '<td class="settle-cell-player">' +
         Util.escapeHtml(row.name) +
         '</td>' +
-        '<td>' +
+        '<td class="settle-cell-rebuys" data-label="Rebuys">' +
         row.rebuys +
         '</td>' +
-        '<td>' +
+        '<td class="settle-cell-prize" data-label="Prize Won">' +
         Util.formatMoney(row.prizeWon) +
         '</td>' +
-        '<td class="col-bounty-res ' +
+        '<td class="settle-cell-bounty col-bounty-res ' +
         (!hasBounty ? 'hidden' : '') +
-        '">' +
+        '" data-label="Bounties">' +
         bountyDetail +
         '</td>' +
-        '<td><strong>' +
+        '<td class="settle-cell-payout" data-label="Total Payout"><strong>' +
         Util.formatMoney(row.totalPayout) +
         '</strong></td>' +
-        '<td>' +
+        '<td class="settle-cell-invested" data-label="Invested">' +
         Util.formatMoney(row.invested) +
         '</td>' +
-        '<td class="' +
+        '<td class="settle-cell-net ' +
         netClass +
-        '">' +
+        '" data-label="Net">' +
         netPrefix +
         Util.formatMoney(row.net) +
         '</td>';
@@ -451,22 +451,22 @@
 
     tfoot.innerHTML =
       '<tr>' +
-      '<td colspan="3">Totals</td>' +
-      '<td>' +
+      '<td class="settle-foot-label" colspan="3">Totals</td>' +
+      '<td class="settle-foot-prize" data-label="Prizes">' +
       Util.formatMoney(settlement.totals.prizes) +
       '</td>' +
-      '<td class="col-bounty-res ' +
+      '<td class="settle-foot-bounty col-bounty-res ' +
       (!hasBounty ? 'hidden' : '') +
-      '">' +
+      '" data-label="Bounties">' +
       Util.formatMoney(settlement.totals.bounties) +
       '</td>' +
-      '<td>' +
+      '<td class="settle-foot-payout" data-label="Total Payout">' +
       Util.formatMoney(settlement.totals.payout) +
       '</td>' +
-      '<td>' +
+      '<td class="settle-foot-invested" data-label="Invested">' +
       Util.formatMoney(settlement.totals.invested) +
       '</td>' +
-      '<td>—</td>' +
+      '<td class="settle-foot-dash">—</td>' +
       '</tr>';
 
     const diff = Math.round((settlement.totals.invested - settlement.totals.payout) * 100) / 100;

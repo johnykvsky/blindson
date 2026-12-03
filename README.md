@@ -32,8 +32,9 @@ No external MP3/WAV files required—all sounds are synthesized in-browser with 
 - **Game Start** — Ascending chime
 - **Blinds Up** — Double bell chime
 - **Break Start** — Descending gong
-- **5-Second Countdown Ticks** — Plays at the end of breaks and optionally before blind increases
+- **5-Second Countdown Ticks** — Plays at the end of breaks and (enabled by default) before blind increases
 - **Break End** — 3-pulse "back to seats" fanfare
+- **Tournament End** — Celebratory finale fanfare & chord when the last scheduled level finishes
 
 ### Live Tournament & Player Management
 - **Real-Time Stats** — Active/total players, total rebuys, average stack (in chips and Big Blinds), total chips in play, main prize pool, and bounty pool/KOs.

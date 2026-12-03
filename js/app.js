@@ -92,6 +92,7 @@
         else if (kind === 'break_start') Audio.playBreakStart();
         else if (kind === 'countdown') Audio.playCountdownTick(3);
         else if (kind === 'break_end') Audio.playBreakEnd();
+        else if (kind === 'end') Audio.playTournamentEnd();
       });
     });
 

@@ -140,6 +140,24 @@
       playTone(987.77, 0.36, 0.55, 'triangle', 0.46);
       playTone(1318.51, 0.36, 0.6, 'sine', 0.36);
     },
+
+    // 6. Tournament End: celebratory final cadence & resonant major chord when last level completes
+    playTournamentEnd: function () {
+      // Ceremonial fanfare lead-in (G4/G5 -> C5/C6 -> E5 -> D5)
+      playTone(392.0, 0.0, 0.2, 'triangle', 0.3);
+      playTone(783.99, 0.0, 0.22, 'sine', 0.22);
+      playTone(523.25, 0.16, 0.2, 'triangle', 0.32);
+      playTone(1046.5, 0.16, 0.22, 'sine', 0.24);
+      playTone(659.25, 0.32, 0.22, 'triangle', 0.34);
+      playTone(587.33, 0.48, 0.16, 'triangle', 0.28);
+      // Warm sustained finale chord (C4 + G4 + C5 + E5 + G5 + C6)
+      playTone(261.63, 0.62, 1.15, 'sine', 0.28);
+      playTone(392.0, 0.62, 1.05, 'triangle', 0.24);
+      playTone(523.25, 0.62, 1.1, 'sine', 0.34);
+      playTone(659.25, 0.62, 1.05, 'sine', 0.28);
+      playTone(783.99, 0.62, 0.95, 'sine', 0.22);
+      playTone(1046.5, 0.62, 0.9, 'triangle', 0.2);
+    },
   };
 
   AudioEngine.init();

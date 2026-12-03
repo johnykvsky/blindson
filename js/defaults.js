@@ -38,8 +38,8 @@
       bountyValue: 0, // per KO, paid by hand when knocked out (0 = no bounty)
       buyIn: 50,
       rebuyCost: 50,
-      startingStack: 2000,
-      warnBeforeBlindsUp: false, // optional 5s warning before blinds go up
+      startingStack: 1000,
+      warnBeforeBlindsUp: true, // 5s warning before blinds go up (enabled by default)
       timeline: createDefaultTimeline(),
     };
   }

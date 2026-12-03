@@ -131,7 +131,7 @@
           if (current.type === 'break') {
             Audio.playBreakEnd();
           } else {
-            Audio.playBlindsUp();
+            Audio.playTournamentEnd();
           }
           Store.save();
           Store.emit('overtime_start');
