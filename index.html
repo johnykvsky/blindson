@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blindson — Poker Blinds &amp; Tournament Timer</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- ==================== VIEW 1: HOME / LAUNCHER ==================== -->
+    <section id="view-home" class="view active">
+      <div class="home-container">
+        <header class="home-header">
+          <div class="brand-mark">♠</div>
+          <h1>Blindson</h1>
+          <p class="subtitle">Simple poker blinds clock &amp; home tournament manager</p>
+        </header>
+
+        <div id="resume-banner" class="resume-card hidden">
+          <div class="resume-info">
+            <span class="badge badge-gold">Unfinished Game Found</span>
+            <h3 id="resume-title">Home Poker Night</h3>
+            <p id="resume-meta" class="muted"></p>
+          </div>
+          <div class="resume-actions">
+            <button id="btn-resume-saved" class="btn btn-primary btn-lg">Resume Game</button>
+            <button id="btn-discard-saved" class="btn btn-ghost">Discard</button>
+          </div>
+        </div>
+
+        <div class="mode-grid">
+          <div class="mode-card" id="card-quick-blinds">
+            <div class="mode-icon">⏱</div>
+            <h2>Quick Blinds</h2>
+            <p>Jump straight into the blinds timer with your default 10-level structure and breaks. Customize anytime before or during play.</p>
+            <div class="mode-card-actions">
+              <button id="btn-quick-start-now" class="btn btn-primary btn-lg">Start Immediately</button>
+              <button id="btn-quick-customize" class="btn btn-secondary">Customize Blinds</button>
+            </div>
+          </div>
+
+          <div class="mode-card mode-card-featured" id="card-tournament">
+            <div class="mode-icon">🏆</div>
+            <h2>Full Tournament</h2>
+            <p>Configure players, starting stack, ante, buy-in, rebuys, KO bounties, random seat draw, and end-of-game prize split.</p>
+            <div class="mode-card-actions">
+              <button id="btn-setup-tournament" class="btn btn-gold btn-lg">Setup Tournament</button>
+            </div>
+          </div>
+        </div>
+
+        <footer class="home-footer">
+          <button id="btn-home-sound-test" class="btn btn-ghost btn-sm">🔊 Sound Settings &amp; Test</button>
+          <span class="muted">Works 100% offline • Auto-saves progress</span>
+        </footer>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: SETUP ==================== -->
+    <section id="view-setup" class="view">
+      <header class="setup-header">
+        <div class="setup-header-left">
+          <button id="btn-setup-back" class="btn btn-ghost">← Home</button>
+          <h2 id="setup-heading">Tournament Setup</h2>
+          <div class="mode-switch">
+            <button id="btn-switch-quick" class="mode-pill">Quick Blinds</button>
+            <button id="btn-switch-tournament" class="mode-pill">Full Tournament</button>
+          </div>
+        </div>
+        <div class="setup-header-right">
+          <button id="btn-setup-sound-test" class="btn btn-ghost btn-sm">🔊 Sounds</button>
+          <button id="btn-start-game" class="btn btn-primary btn-lg">▶ Start Game</button>
+        </div>
+      </header>
+
+      <div class="setup-body" id="setup-layout">
+        <!-- Left column: Blinds & Breaks Schedule -->
+        <div class="panel setup-schedule-panel">
+          <div class="panel-header">
+            <div>
+              <h3>Blinds &amp; Breaks Schedule</h3>
+              <p id="setup-timeline-summary" class="muted small"></p>
+            </div>
+            <div class="preset-bar">
+              <select id="select-preset" class="input input-sm" title="Load preset"></select>
+              <button id="btn-save-preset" class="btn btn-secondary btn-sm" title="Save current schedule as preset">Save Preset</button>
+              <button id="btn-delete-preset" class="btn btn-ghost btn-sm hidden" title="Delete selected custom preset">🗑</button>
+              <button id="btn-export-json" class="btn btn-ghost btn-sm" title="Export schedule JSON">Export</button>
+              <label class="btn btn-ghost btn-sm file-btn" title="Import schedule JSON">
+                Import <input id="input-import-json" type="file" accept=".json,application/json" hidden />
+              </label>
+            </div>
+          </div>
+
+          <div class="schedule-toggles">
+            <label class="checkbox-label" id="lbl-ante-toggle">
+              <input type="checkbox" id="chk-ante-enabled" />
+              <span>Enable Ante</span>
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-warn-blinds" />
+              <span>5s countdown before blinds go up</span>
+            </label>
+            <div class="schedule-quick-actions">
+              <button id="btn-add-level" class="btn btn-secondary btn-sm">+ Add Level</button>
+              <button id="btn-add-break" class="btn btn-secondary btn-sm">+ Add Break</button>
+              <button id="btn-reset-defaults" class="btn btn-ghost btn-sm">Reset Defaults</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="schedule-table" id="setup-schedule-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Small Blind</th>
+                  <th>Big Blind</th>
+                  <th class="col-ante">Ante</th>
+                  <th>Duration (min)</th>
+                  <th>Order / Actions</th>
+                </tr>
+              </thead>
+              <tbody id="setup-schedule-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Right column: Tournament Settings & Players (hidden in Quick mode) -->
+        <div class="setup-side-col" id="setup-tournament-col">
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Tournament Settings</h3>
+            </div>
+            <div class="form-grid">
+              <div class="form-field full">
+                <label for="input-game-name">Tournament Name</label>
+                <input type="text" id="input-game-name" class="input" placeholder="Friday Poker Night" />
+              </div>
+
+              <div class="form-field">
+                <label for="input-starting-stack">Starting Stack (chips)</label>
+                <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-starting-stack" class="input" autocomplete="off" />
+              </div>
+
+              <div class="form-field">
+                <label for="input-bounty-value">Bounty (per KO)</label>
+                <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-bounty-value" class="input" autocomplete="off" />
+              </div>
+
+              <div class="form-field">
+                <label for="input-buyin">Buy-in (Prize Pool)</label>
+                <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-buyin" class="input" autocomplete="off" />
+              </div>
+
+              <div class="form-field">
+                <label for="input-rebuy-cost">Rebuy Cost</label>
+                <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-rebuy-cost" class="input" autocomplete="off" />
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3>Players <span id="setup-player-count" class="badge">0</span></h3>
+                <p class="muted small">Add friends now or add late entries during the game</p>
+              </div>
+              <button id="btn-shuffle-seats" class="btn btn-secondary btn-sm" title="Randomize seat order">🎲 Shuffle Seats</button>
+            </div>
+
+            <div class="add-player-row">
+              <input type="text" id="input-new-player" class="input" placeholder="Player name (or paste comma-separated list)" />
+              <button id="btn-add-player" class="btn btn-primary">Add</button>
+            </div>
+
+            <ul id="setup-player-list" class="player-setup-list"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: LIVE MAIN GAME SCREEN ==================== -->
+    <section id="view-game" class="view">
+      <header class="game-topbar" id="game-topbar">
+        <div class="topbar-left">
+          <span id="game-mode-badge" class="badge">TOURNAMENT</span>
+          <span id="game-title-label" class="game-title">Home Poker Night</span>
+        </div>
+
+        <div class="topbar-center">
+          <div class="meta-pill" title="Remaining scheduled time across timed levels and breaks">
+            <span class="meta-label" id="lbl-planned-end-title">Until Final Level</span>
+            <strong id="lbl-planned-end-val">--:--</strong>
+            <span id="lbl-planned-end-clock" class="meta-sub"></span>
+          </div>
+          <div class="meta-pill" title="Time until next scheduled break">
+            <span class="meta-label">Next Break</span>
+            <strong id="lbl-next-break-val">None</strong>
+          </div>
+          <div class="meta-pill" title="Total elapsed play time">
+            <span class="meta-label">Elapsed</span>
+            <strong id="lbl-elapsed-val">00:00</strong>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button id="btn-game-sound" class="btn btn-ghost btn-sm" title="Sound settings &amp; mute">🔊</button>
+          <button id="btn-game-edit" class="btn btn-ghost btn-sm" title="Preview full blinds &amp; breaks schedule">📋 Schedule</button>
+          <button id="btn-toggle-sidebar" class="btn btn-ghost btn-sm" title="Toggle Tournament Panel">👥 Players</button>
+          <button id="btn-fullscreen" class="btn btn-ghost btn-sm" title="Toggle Fullscreen (F)">⛶</button>
+          <button id="btn-finish-game" class="btn btn-gold btn-sm">🏆 Finish / Prizes</button>
+          <button id="btn-quit-game" class="btn btn-ghost btn-sm" title="Exit to home">✕</button>
+        </div>
+      </header>
+
+      <div class="game-workspace" id="game-workspace">
+        <!-- Main Clock Canvas: CLICK ANYWHERE TO PAUSE/RESUME -->
+        <main class="clock-stage" id="clock-stage" role="button" tabindex="0" aria-label="Click anywhere to pause or resume timer">
+          <div id="paused-ribbon" class="paused-ribbon hidden">
+            <span>⏸ PAUSED — CLICK ANYWHERE OR PRESS SPACE TO RESUME</span>
+          </div>
+
+          <div class="clock-hero">
+            <div class="stage-badge-row">
+              <span id="stage-level-badge" class="stage-badge">LEVEL 1</span>
+              <span id="stage-status-note" class="stage-note hidden"></span>
+            </div>
+
+            <div id="clock-time" class="clock-time">10:00</div>
+
+            <div class="progress-track">
+              <div id="clock-progress-bar" class="progress-fill"></div>
+            </div>
+
+            <div id="current-blinds-block" class="blinds-hero">
+              <div class="blinds-label" id="current-blinds-label">CURRENT BLINDS</div>
+              <div class="blinds-value" id="current-blinds-value">5 / 10</div>
+              <div class="ante-pill hidden" id="current-ante-pill">ANTE 0</div>
+            </div>
+
+            <div id="break-actions-bar" class="break-actions-bar hidden">
+              <button type="button" id="btn-stack-checkup" class="btn btn-gold btn-lg">📊 Stack Checkup</button>
+            </div>
+
+            <div class="next-strip">
+              <div class="next-card">
+                <span class="next-label" id="next-primary-label">NEXT BLINDS</span>
+                <strong class="next-value" id="next-primary-value">10 / 20</strong>
+                <span class="next-sub" id="next-primary-sub">15 min</span>
+              </div>
+              <div class="next-card hidden" id="next-secondary-card">
+                <span class="next-label" id="next-secondary-label">AFTER BREAK</span>
+                <strong class="next-value" id="next-secondary-value">--</strong>
+                <span class="next-sub" id="next-secondary-sub"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="pause-hint" id="pause-hint">Click anywhere on the clock or press Space to Pause / Resume</div>
+
+          <!-- Discreet Host Transport Controls (stops propagation so clicks don't toggle pause) -->
+          <div class="host-bar" id="host-bar">
+            <button id="btn-prev-level" class="btn btn-secondary btn-sm" title="Previous level / break">⏮ Prev</button>
+            <button id="btn-minus-1m" class="btn btn-secondary btn-sm" title="Subtract 1 minute">-1m</button>
+            <button id="btn-toggle-pause" class="btn btn-primary btn-sm">⏸ Pause</button>
+            <button id="btn-plus-1m" class="btn btn-secondary btn-sm" title="Add 1 minute">+1m</button>
+            <button id="btn-next-level" class="btn btn-secondary btn-sm" title="Skip to next level / break">Next ⏭</button>
+          </div>
+        </main>
+
+        <!-- Tournament Side Panel (only in Tournament mode) -->
+        <aside class="tournament-panel" id="tournament-panel">
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span class="stat-label">Players</span>
+              <strong id="stat-players">0 / 0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Rebuys</span>
+              <strong id="stat-rebuys">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Avg Stack</span>
+              <strong id="stat-avg-stack">0</strong>
+              <span id="stat-avg-bb" class="stat-sub">0 BB</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Total Chips</span>
+              <strong id="stat-total-chips">0</strong>
+            </div>
+            <div class="stat-box stat-box-gold">
+              <span class="stat-label">Prize Pool</span>
+              <strong id="stat-prize-pool">0</strong>
+            </div>
+            <div class="stat-box stat-box-bounty" id="stat-bounty-box">
+              <span class="stat-label">Bounties</span>
+              <strong id="stat-bounty-pool">0</strong>
+              <span id="stat-bounty-claimed" class="stat-sub">0 KOs</span>
+            </div>
+          </div>
+
+          <div class="panel-actions-bar">
+            <button id="btn-late-player" class="btn btn-secondary btn-sm">+ Late Player</button>
+            <button id="btn-undo-action" class="btn btn-ghost btn-sm" disabled>↩ Undo</button>
+          </div>
+
+          <div class="players-scroll">
+            <div class="players-section-title">Active Players</div>
+            <ul id="game-active-players" class="game-player-list"></ul>
+
+            <div class="players-section-title hidden" id="eliminated-section-title">Eliminated</div>
+            <ul id="game-eliminated-players" class="game-player-list eliminated-list"></ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 4: FINISH GAME & PRIZE SPLIT ==================== -->
+    <section id="view-finish" class="view">
+      <div class="finish-container">
+        <header class="finish-header">
+          <div>
+            <span class="badge badge-gold">Tournament Settlement</span>
+            <h2>Finish Game &amp; Set Prizes</h2>
+          </div>
+          <div class="finish-header-actions">
+            <button type="button" id="btn-show-stack-checkups" class="btn btn-secondary">📊 Show Stack Checkups</button>
+            <button id="btn-finish-back-to-game" class="btn btn-secondary">← Back to Game</button>
+          </div>
+        </header>
+
+        <div class="finish-stepper">
+          <div class="step-pill active" data-step="1">1. Paying Places</div>
+          <div class="step-pill" data-step="2">2. Splitting Rules</div>
+          <div class="step-pill" data-step="3">3. Final stats</div>
+        </div>
+
+        <!-- Step 1: Select Paying Places & Winners -->
+        <div id="finish-step-1" class="finish-step panel">
+          <h3>Who finished in the money?</h3>
+          <p class="muted">Select how many places get paid, then assign the winning players (pre-filled from game standings).</p>
+
+          <div class="finish-pool-summary" id="finish-pool-banner-1">
+            <div class="pool-adjust-group">
+              <label for="input-main-pool-1"><strong>Main Prize Pool:</strong></label>
+              <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-main-pool-1" class="input input-sm pool-adjust-input" autocomplete="off" />
+              <span id="pool-auto-note-1" class="muted small hidden"></span>
+              <button type="button" id="btn-reset-pool-1" class="btn btn-ghost btn-sm hidden" title="Reset to calculated prize pool">Reset</button>
+            </div>
+            <div class="pool-meta-group" id="finish-pool-meta-1"></div>
+          </div>
+
+          <div class="form-row-inline">
+            <label for="input-paid-places"><strong>Number of paid places:</strong></label>
+            <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-paid-places" class="input input-sm input-num" value="5" autocomplete="off" />
+          </div>
+
+          <div id="finish-places-list" class="finish-places-list"></div>
+
+          <div class="finish-nav">
+            <span></span>
+            <button id="btn-step1-next" class="btn btn-primary btn-lg">Next: Set Splitting Rules →</button>
+          </div>
+        </div>
+
+        <!-- Step 2: Configure Splitting Rules -->
+        <div id="finish-step-2" class="finish-step panel hidden">
+          <div class="panel-header">
+            <div>
+              <h3>Configure Prize Split Rules</h3>
+              <p class="muted">Use fractions of total (e.g. <code>1/2</code>), fractions of rest (e.g. <code>1/3</code> of remaining), percentages, or fixed amounts.</p>
+            </div>
+            <div class="split-presets">
+              <button type="button" class="btn btn-secondary btn-sm" data-split-preset="standard">Standard %</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-split-preset="sequential">1/2, 1/2 of rest…</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-split-preset="equal">Equal Split</button>
+            </div>
+          </div>
+
+          <div class="finish-pool-summary" id="finish-pool-banner-2">
+            <div class="pool-adjust-group">
+              <label for="input-main-pool-2"><strong>Main Prize Pool:</strong></label>
+              <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-main-pool-2" class="input input-sm pool-adjust-input" autocomplete="off" />
+              <span id="pool-auto-note-2" class="muted small hidden"></span>
+              <button type="button" id="btn-reset-pool-2" class="btn btn-ghost btn-sm hidden" title="Reset to calculated prize pool">Reset</button>
+            </div>
+            <div class="pool-meta-group" id="finish-pool-meta-2"></div>
+          </div>
+
+          <div class="form-row-inline">
+            <label for="select-rounding">Rounding:</label>
+            <select id="select-rounding" class="input input-sm">
+              <option value="0">Exact (2 decimals)</option>
+              <option value="1">Nearest 1</option>
+              <option value="5">Nearest 5</option>
+              <option value="10" selected>Nearest 10</option>
+            </select>
+          </div>
+
+          <div id="finish-rules-list" class="finish-rules-list"></div>
+          <div id="finish-rules-status" class="split-status"></div>
+
+          <div class="finish-nav">
+            <button id="btn-step2-back" class="btn btn-secondary">← Back to Places</button>
+            <button id="btn-step2-next" class="btn btn-gold btn-lg">Show final stats →</button>
+          </div>
+        </div>
+
+        <!-- Step 3: Final Results & Settlement -->
+        <div id="finish-step-3" class="finish-step panel hidden">
+          <div class="panel-header">
+            <div>
+              <h3>Final Standings &amp; Payouts</h3>
+              <p id="finish-reconcile-note" class="muted small"></p>
+            </div>
+            <div class="finish-result-actions">
+              <button id="btn-copy-summary" class="btn btn-primary btn-sm">📋 Copy Summary</button>
+            </div>
+          </div>
+
+          <div id="finish-podium" class="podium-grid"></div>
+
+          <div class="table-wrap">
+            <table class="settlement-table">
+              <thead>
+                <tr>
+                  <th>Place</th>
+                  <th>Player</th>
+                  <th>Rebuys</th>
+                  <th>Prize Won</th>
+                  <th class="col-bounty-res">Bounties</th>
+                  <th>Total Payout</th>
+                  <th>Invested</th>
+                  <th>Net</th>
+                </tr>
+              </thead>
+              <tbody id="finish-settlement-body"></tbody>
+              <tfoot id="finish-settlement-foot"></tfoot>
+            </table>
+          </div>
+
+          <div class="finish-nav">
+            <button id="btn-step3-back" class="btn btn-secondary">← Edit Split Rules</button>
+            <div class="finish-nav-right">
+              <button id="btn-new-game-after-finish" class="btn btn-primary btn-lg">Start New Game</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+  <!-- Knockout Modal -->
+  <div id="modal-ko" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Knockout — <span id="ko-victim-name"></span></h3>
+        <button class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-ko">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-field">
+          <label for="select-ko-killer">Who knocked them out?</label>
+          <select id="select-ko-killer" class="input"></select>
+        </div>
+
+        <div class="bounty-box" id="ko-rebuy-box">
+          <label class="checkbox-label">
+            <input type="checkbox" id="chk-ko-immediate-rebuy" />
+            <span><strong>Player rebuys immediately</strong></span>
+          </label>
+          <p class="muted small" id="ko-rebuy-explain">
+            Eliminator still receives the bounty; player stays active with +1 rebuy and a fresh bounty on their head.
+          </p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal="modal-ko">Cancel</button>
+        <button id="btn-confirm-ko" class="btn btn-danger">Confirm Knockout</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sound Settings & Test Modal -->
+  <div id="modal-sound" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>🔊 Sound Settings &amp; Test</h3>
+        <button class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-sound">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="sound-control-row">
+          <label class="checkbox-label">
+            <input type="checkbox" id="chk-sound-mute" />
+            <span>Mute all sounds</span>
+          </label>
+        </div>
+
+        <div class="form-field">
+          <label for="range-sound-volume">Volume: <strong id="lbl-sound-volume">75%</strong></label>
+          <input type="range" id="range-sound-volume" min="0" max="100" value="75" />
+        </div>
+
+        <div class="sound-control-row">
+          <label class="checkbox-label">
+            <input type="checkbox" id="chk-sound-warn-blinds" />
+            <span>Play 5s countdown ticks before blinds go up</span>
+          </label>
+        </div>
+
+        <div class="sound-test-grid">
+          <button type="button" class="btn btn-secondary btn-sm" data-test-sound="start">▶ Game Start</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-test-sound="blinds">▶ Blinds Up</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-test-sound="break_start">▶ Break Start</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-test-sound="countdown">▶ 5s Tick</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-test-sound="break_end">▶ Break End</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" data-close-modal="modal-sound">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Schedule Preview Modal (Read-only text) -->
+  <div id="modal-schedule" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <div>
+          <h3>📋 Full Schedule Preview</h3>
+          <p id="live-schedule-summary" class="muted small" style="margin:4px 0 0;"></p>
+        </div>
+        <button class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-schedule">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="table-wrap modal-table-wrap">
+          <table class="schedule-table schedule-preview-table" id="live-schedule-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Blinds / Break</th>
+                <th class="col-ante">Ante</th>
+                <th>Duration</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="live-schedule-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" data-close-modal="modal-schedule">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Late Player Modal -->
+  <div id="modal-late-player" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Add Late Player</h3>
+        <button class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-late-player">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-field">
+          <label for="input-late-player-name">Player Name</label>
+          <input type="text" id="input-late-player-name" class="input" placeholder="Enter name" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal="modal-late-player">Cancel</button>
+        <button id="btn-confirm-late-player" class="btn btn-primary">Add Player</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Break Stack Checkup Modal (Editable current break + read-only previous breaks) -->
+  <div id="modal-stack-checkup" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <div>
+          <h3 id="stack-checkup-title">📊 Stack Checkup</h3>
+          <p id="stack-checkup-subtitle" class="muted small" style="margin:4px 0 0;"></p>
+        </div>
+        <button class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-stack-checkup">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="table-wrap modal-table-wrap">
+          <table class="settlement-table stack-check-table" id="stack-checkup-table">
+            <thead id="stack-checkup-head"></thead>
+            <tbody id="stack-checkup-body"></tbody>
+          </table>
+        </div>
+        <div id="stack-checkup-summary" class="stack-check-summary muted small"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-stack-checkup" class="btn btn-secondary" data-close-modal="modal-stack-checkup">Cancel</button>
+        <button type="button" id="btn-save-stack-checkup" class="btn btn-primary">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Read-Only Stack Checkups History Modal (Finish / Prizes) -->
+  <div id="modal-stack-history" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <div>
+          <h3>📊 Stack Checkups History</h3>
+          <p id="stack-history-subtitle" class="muted small" style="margin:4px 0 0;">Read-only table chip stacks recorded during breaks</p>
+        </div>
+        <button class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-stack-history">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="stack-history-empty" class="muted hidden" style="padding: 12px 0;">
+          No stack checkups were recorded during breaks yet.
+        </div>
+        <div class="table-wrap modal-table-wrap" id="stack-history-table-wrap">
+          <table class="settlement-table stack-check-table" id="stack-history-table">
+            <thead id="stack-history-head"></thead>
+            <tbody id="stack-history-body"></tbody>
+            <tfoot id="stack-history-foot"></tfoot>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-modal="modal-stack-history">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- App Version -->
+  <div id="app-version" class="app-version" aria-label="Application version">v0.0.2</div>
+
+  <!-- Ordered plain scripts (file:// compatible, zero build required) -->
+  <script src="js/defaults.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/timer.js"></script>
+  <script src="js/prizes.js"></script>
+  <script src="js/ui-setup.js"></script>
+  <script src="js/ui-game.js"></script>
+  <script src="js/ui-finish.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

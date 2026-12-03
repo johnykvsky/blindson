@@ -1,0 +1,856 @@
+(function (global) {
+  'use strict';
+
+  const Blindson = (global.Blindson = global.Blindson || {});
+  const Store = Blindson.State.Store;
+  const Timer = Blindson.Timer;
+  const Audio = Blindson.Audio;
+  const Util = Blindson.Util;
+
+  let koVictimId = null;
+  let sidebarOpen = true;
+  let activeStackBreakItem = null;
+
+  function renderClockDisplay() {
+    const state = Store.state;
+    const cfg = state.config;
+    const timer = state.timer;
+    const current = Store.getCurrentItem();
+    if (!current) return;
+
+    const stage = document.getElementById('clock-stage');
+    const isPaused = state.status === 'paused';
+    const isBreak = current.type === 'break';
+    const isOvertime = !!timer.inOvertime || !!current.unlimited;
+
+    const secLeft = Math.ceil((timer.remainingMs || 0) / 1000);
+    const inCountdown =
+      !isOvertime &&
+      !isPaused &&
+      secLeft >= 1 &&
+      secLeft <= 5 &&
+      (isBreak || !!cfg.warnBeforeBlindsUp);
+
+    stage.classList.toggle('state-paused', isPaused);
+    stage.classList.toggle('state-break', isBreak);
+    stage.classList.toggle('state-overtime', !isBreak && isOvertime);
+    stage.classList.toggle('state-countdown', inCountdown);
+
+    document.getElementById('paused-ribbon').classList.toggle('hidden', !isPaused);
+    document.getElementById('btn-toggle-pause').textContent = isPaused ? '▶ Resume' : '⏸ Pause';
+
+    // Topbar info
+    document.getElementById('game-mode-badge').textContent =
+      cfg.mode === 'quick' ? 'QUICK BLINDS' : 'TOURNAMENT';
+    document.getElementById('game-title-label').textContent =
+      cfg.mode === 'quick' ? 'Blinds Timer' : (cfg.name || 'Poker Tournament');
+
+    // Remaining planned time & estimated wall clock end
+    const remainingPlannedMs = Store.getRemainingPlannedMs();
+    const hasUnlimitedEnd = cfg.timeline.some(function (it) {
+      return it.unlimited;
+    });
+    const endTitleEl = document.getElementById('lbl-planned-end-title');
+    const endValEl = document.getElementById('lbl-planned-end-val');
+    const endClockEl = document.getElementById('lbl-planned-end-clock');
+
+    if (isOvertime && remainingPlannedMs <= 0) {
+      endTitleEl.textContent = 'Schedule';
+      endValEl.textContent = 'Overtime';
+      endClockEl.textContent = '';
+    } else {
+      endTitleEl.textContent = hasUnlimitedEnd ? 'Until Final Level' : 'Planned End';
+      endValEl.textContent = Util.formatClockMs(remainingPlannedMs, true);
+      endClockEl.textContent = '(~' + Util.formatWallClock(Date.now() + remainingPlannedMs) + ')';
+    }
+
+    // Next Break pill
+    const nextBreakEl = document.getElementById('lbl-next-break-val');
+    if (isBreak) {
+      nextBreakEl.textContent = 'On Break Now';
+    } else {
+      const nb = Store.getNextBreakInfo();
+      if (!nb) {
+        nextBreakEl.textContent = 'None';
+      } else {
+        nextBreakEl.textContent = 'in ' + Util.formatClockMs(nb.msUntil, true);
+      }
+    }
+
+    // Elapsed total
+    document.getElementById('lbl-elapsed-val').textContent = Util.formatClockMs(
+      timer.elapsedTotalMs || 0,
+      false
+    );
+
+    // Stage badge & note
+    const badgeEl = document.getElementById('stage-level-badge');
+    const noteEl = document.getElementById('stage-status-note');
+
+    if (isBreak) {
+      badgeEl.textContent = current.label || 'BREAK';
+      if (current.note) {
+        noteEl.textContent = current.note;
+        noteEl.classList.remove('hidden');
+      } else {
+        noteEl.classList.add('hidden');
+      }
+    } else if (isOvertime) {
+      badgeEl.textContent = 'LEVEL ' + current.levelNumber + ' • FINAL LEVEL (OVERTIME)';
+      noteEl.textContent = 'No time limit';
+      noteEl.classList.remove('hidden');
+    } else {
+      const totalLevels = cfg.timeline.filter(function (x) {
+        return x.type === 'level';
+      }).length;
+      badgeEl.textContent = 'LEVEL ' + current.levelNumber + ' OF ' + totalLevels;
+      noteEl.classList.add('hidden');
+    }
+
+    // Big Clock Digits & Progress Bar
+    const clockEl = document.getElementById('clock-time');
+    const barEl = document.getElementById('clock-progress-bar');
+
+    if (isOvertime) {
+      clockEl.textContent = '+' + Util.formatClockMs(timer.overtimeMs || 0, false);
+      barEl.style.width = '100%';
+    } else {
+      clockEl.textContent = Util.formatClockMs(timer.remainingMs, true);
+      const totalMs = Blindson.State.getItemDurationMs(current);
+      const pct = totalMs > 0 ? Math.max(0, Math.min(100, (timer.remainingMs / totalMs) * 100)) : 0;
+      barEl.style.width = pct.toFixed(2) + '%';
+    }
+
+    // Current Blinds or Break Message
+    const blindsLbl = document.getElementById('current-blinds-label');
+    const blindsVal = document.getElementById('current-blinds-value');
+    const antePill = document.getElementById('current-ante-pill');
+    const showAnte = cfg.mode !== 'quick' && !!cfg.anteEnabled;
+
+    if (isBreak) {
+      blindsLbl.textContent = 'TOURNAMENT BREAK';
+      blindsVal.textContent = 'Time remaining until play resumes';
+      antePill.classList.add('hidden');
+    } else {
+      blindsLbl.textContent = 'CURRENT BLINDS';
+      blindsVal.textContent = Util.formatNumber(current.sb) + ' / ' + Util.formatNumber(current.bb);
+      if (showAnte && current.ante > 0) {
+        antePill.textContent = 'ANTE ' + Util.formatNumber(current.ante);
+        antePill.classList.remove('hidden');
+      } else {
+        antePill.classList.add('hidden');
+      }
+    }
+
+    // Break-only Stack Checkup button (Tournament mode)
+    const breakBar = document.getElementById('break-actions-bar');
+    const stackBtn = document.getElementById('btn-stack-checkup');
+    const showStackBtn = isBreak && cfg.mode !== 'quick';
+    if (breakBar) {
+      breakBar.classList.toggle('hidden', !showStackBtn);
+    }
+    if (showStackBtn && stackBtn) {
+      const existingCheckup = Store.getStackCheckup(current.id);
+      stackBtn.textContent = existingCheckup
+        ? '📊 Stack Checkup ✓'
+        : '📊 Stack Checkup';
+    }
+
+    // Next Up Strip
+    const nextItem = Store.getNextItem();
+    const nextPrimaryLbl = document.getElementById('next-primary-label');
+    const nextPrimaryVal = document.getElementById('next-primary-value');
+    const nextPrimarySub = document.getElementById('next-primary-sub');
+    const nextSecCard = document.getElementById('next-secondary-card');
+    const nextSecLbl = document.getElementById('next-secondary-label');
+    const nextSecVal = document.getElementById('next-secondary-value');
+    const nextSecSub = document.getElementById('next-secondary-sub');
+
+    nextSecCard.classList.add('hidden');
+
+    if (!nextItem) {
+      nextPrimaryLbl.textContent = 'NEXT BLINDS';
+      nextPrimaryVal.textContent = 'Final Level';
+      nextPrimarySub.textContent = 'Stays in overtime';
+    } else if (nextItem.type === 'break') {
+      nextPrimaryLbl.textContent = 'UP NEXT: BREAK';
+      nextPrimaryVal.textContent =
+        (nextItem.label || 'Break') + ' (' + nextItem.durationMin + ' min)';
+      nextPrimarySub.textContent = nextItem.note || 'Rest & chip up';
+
+      const lvlAfterBreak = Store.getNextLevelAfter(timer.currentIndex + 1);
+      if (lvlAfterBreak) {
+        nextSecCard.classList.remove('hidden');
+        nextSecLbl.textContent = 'BLINDS AFTER BREAK';
+        nextSecVal.textContent =
+          Util.formatNumber(lvlAfterBreak.sb) + ' / ' + Util.formatNumber(lvlAfterBreak.bb);
+        nextSecSub.textContent =
+          (showAnte && lvlAfterBreak.ante > 0
+            ? 'Ante ' + Util.formatNumber(lvlAfterBreak.ante) + ' • '
+            : '') +
+          (lvlAfterBreak.unlimited ? 'No limit' : lvlAfterBreak.durationMin + ' min');
+      }
+    } else {
+      nextPrimaryLbl.textContent = isBreak ? 'RESUMING BLINDS' : 'NEXT BLINDS';
+      nextPrimaryVal.textContent =
+        Util.formatNumber(nextItem.sb) + ' / ' + Util.formatNumber(nextItem.bb);
+      nextPrimarySub.textContent =
+        (showAnte && nextItem.ante > 0
+          ? 'Ante ' + Util.formatNumber(nextItem.ante) + ' • '
+          : '') +
+        (nextItem.unlimited ? 'No limit (Final)' : nextItem.durationMin + ' min');
+    }
+
+    // Disable Prev on first item and Next on last item
+    const isFirstItem = timer.currentIndex <= 0;
+    const isLastItem = timer.currentIndex >= cfg.timeline.length - 1;
+    const prevBtn = document.getElementById('btn-prev-level');
+    const nextBtn = document.getElementById('btn-next-level');
+    if (prevBtn) {
+      prevBtn.disabled = isFirstItem;
+      prevBtn.title = isFirstItem ? 'Already on the first level' : 'Previous level / break';
+    }
+    if (nextBtn) {
+      nextBtn.disabled = isLastItem;
+      nextBtn.title = isLastItem ? 'Already on the last level' : 'Skip to next level / break';
+    }
+
+    // Update sound icon
+    document.getElementById('btn-game-sound').textContent = Audio.isMuted() ? '🔇' : '🔊';
+  }
+
+  function renderTournamentPanel() {
+    const state = Store.state;
+    const cfg = state.config;
+    const isQuick = cfg.mode === 'quick';
+
+    const workspace = document.getElementById('game-workspace');
+    const toggleBtn = document.getElementById('btn-toggle-sidebar');
+    const finishBtn = document.getElementById('btn-finish-game');
+
+    toggleBtn.classList.toggle('hidden', isQuick);
+    finishBtn.classList.toggle('hidden', isQuick);
+    workspace.classList.toggle('sidebar-hidden', isQuick || !sidebarOpen);
+
+    if (isQuick) return;
+
+    const stats = Store.getTournamentStats();
+    document.getElementById('stat-players').textContent =
+      stats.activeCount + ' / ' + stats.totalPlayers;
+    document.getElementById('stat-rebuys').textContent = String(stats.totalRebuys);
+    document.getElementById('stat-avg-stack').textContent = Util.formatNumber(stats.avgStack);
+    document.getElementById('stat-avg-bb').textContent =
+      stats.avgStackBB > 0 ? stats.avgStackBB.toFixed(1) + ' BB' : '—';
+    document.getElementById('stat-total-chips').textContent = Util.formatNumber(stats.totalChips);
+    document.getElementById('stat-prize-pool').textContent = Util.formatMoney(
+      stats.mainPrizePool
+    );
+
+    const hasBounty = (Number(cfg.bountyValue) || 0) > 0;
+    const bountyBox = document.getElementById('stat-bounty-box');
+    bountyBox.classList.toggle('hidden', !hasBounty);
+    if (hasBounty) {
+      document.getElementById('stat-bounty-pool').textContent = Util.formatMoney(
+        stats.bountyPool
+      );
+      document.getElementById('stat-bounty-claimed').textContent =
+        stats.totalBountiesClaimed + (stats.totalBountiesClaimed === 1 ? ' KO' : ' KOs');
+    }
+
+    // Undo button
+    const undoBtn = document.getElementById('btn-undo-action');
+    const undoStack = state.undoStack || [];
+    if (undoStack.length > 0) {
+      undoBtn.disabled = false;
+      undoBtn.title = 'Undo: ' + undoStack[undoStack.length - 1].label;
+      undoBtn.textContent = '↩ Undo';
+    } else {
+      undoBtn.disabled = true;
+      undoBtn.title = 'Nothing to undo';
+      undoBtn.textContent = '↩ Undo';
+    }
+
+    // Players lists
+    const activeUl = document.getElementById('game-active-players');
+    const elimUl = document.getElementById('game-eliminated-players');
+    const elimTitle = document.getElementById('eliminated-section-title');
+
+    const activePlayers = state.players.filter(function (p) {
+      return p.status === 'active';
+    });
+    const eliminatedPlayers = state.players
+      .filter(function (p) {
+        return p.status === 'eliminated';
+      })
+      .sort(function (a, b) {
+        return (b.eliminatedAt || 0) - (a.eliminatedAt || 0);
+      });
+
+    activeUl.innerHTML = '';
+    if (activePlayers.length === 0) {
+      activeUl.innerHTML =
+        '<li class="muted small" style="padding:6px 2px;">No active players. Click "+ Late Player" to add players.</li>';
+    } else {
+      activePlayers.forEach(function (p) {
+        const li = document.createElement('li');
+        li.className = 'game-player-card';
+
+        const bountyCash = hasBounty
+          ? Util.formatMoney(p.bountiesWon * (Number(cfg.bountyValue) || 0))
+          : '';
+
+        li.innerHTML =
+          '<div class="player-card-top">' +
+          '<div class="player-name-wrap">' +
+          '<span class="seat-pill">S' +
+          (p.seat || '?') +
+          '</span>' +
+          '<span class="player-name-text">' +
+          Util.escapeHtml(p.name) +
+          '</span>' +
+          '</div>' +
+          '<div class="player-card-actions">' +
+          '<button type="button" class="btn btn-secondary btn-xs" data-act="rebuy" title="Add Rebuy">+Rebuy</button>' +
+          '<button type="button" class="btn btn-danger btn-xs" data-act="ko" title="Knock out player">KO</button>' +
+          '</div>' +
+          '</div>' +
+          '<div class="player-card-badges">' +
+          (p.rebuys > 0
+            ? '<span class="mini-tag mini-tag-rebuy">Rebuys: ' + p.rebuys + '</span>'
+            : '') +
+          (hasBounty
+            ? '<span class="mini-tag mini-tag-bounty">🎯 ' +
+              p.bountiesWon +
+              (p.bountiesWon > 0 ? ' (' + bountyCash + ')' : '') +
+              '</span>'
+            : '') +
+          '</div>';
+
+        li.querySelector('[data-act="ko"]').addEventListener('click', function () {
+          openKnockoutModal(p.id);
+        });
+        li.querySelector('[data-act="rebuy"]').addEventListener('click', function () {
+          Store.recordRebuy(p.id);
+          Util.toast('Recorded rebuy for ' + p.name);
+        });
+
+        activeUl.appendChild(li);
+      });
+    }
+
+    elimTitle.classList.toggle('hidden', eliminatedPlayers.length === 0);
+    elimUl.innerHTML = '';
+    eliminatedPlayers.forEach(function (p) {
+      const killer = p.knockedOutBy
+        ? state.players.find(function (x) {
+            return x.id === p.knockedOutBy;
+          })
+        : null;
+      const li = document.createElement('li');
+      li.className = 'game-player-card eliminated';
+      li.innerHTML =
+        '<div class="player-card-top">' +
+        '<div class="player-name-wrap">' +
+        '<span class="mini-tag">#' +
+        (p.finishRank || '?') +
+        '</span>' +
+        '<span class="player-name-text">' +
+        Util.escapeHtml(p.name) +
+        '</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-ghost btn-xs" data-act="reenter" title="Re-enter with a rebuy">Re-enter</button>' +
+        '</div>' +
+        '<div class="player-card-badges">' +
+        (killer ? '<span class="mini-tag">KO by ' + Util.escapeHtml(killer.name) + '</span>' : '') +
+        (p.rebuys > 0 ? '<span class="mini-tag mini-tag-rebuy">Rebuys: ' + p.rebuys + '</span>' : '') +
+        (hasBounty && p.bountiesWon > 0
+          ? '<span class="mini-tag mini-tag-bounty">🎯 ' + p.bountiesWon + '</span>'
+          : '') +
+        '</div>';
+
+      li.querySelector('[data-act="reenter"]').addEventListener('click', function () {
+        Store.recordRebuy(p.id);
+        Util.toast(p.name + ' re-entered the tournament (+1 rebuy)');
+      });
+
+      elimUl.appendChild(li);
+    });
+  }
+
+  function openKnockoutModal(victimId) {
+    const state = Store.state;
+    const victim = state.players.find(function (p) {
+      return p.id === victimId;
+    });
+    if (!victim) return;
+
+    koVictimId = victimId;
+    document.getElementById('ko-victim-name').textContent = victim.name;
+
+    const select = document.getElementById('select-ko-killer');
+    select.innerHTML = '';
+
+    const otherActive = state.players.filter(function (p) {
+      return p.status === 'active' && p.id !== victimId;
+    });
+
+    if (otherActive.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'No other active player';
+      select.appendChild(opt);
+    } else {
+      otherActive.forEach(function (p) {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.name + (p.seat ? ' (Seat ' + p.seat + ')' : '');
+        select.appendChild(opt);
+      });
+      const noneOpt = document.createElement('option');
+      noneOpt.value = '';
+      noneOpt.textContent = '— No bounty / Unassigned —';
+      select.appendChild(noneOpt);
+    }
+
+    const rebuyChk = document.getElementById('chk-ko-immediate-rebuy');
+    rebuyChk.checked = false;
+
+    const explain = document.getElementById('ko-rebuy-explain');
+    if ((Number(state.config.bountyValue) || 0) > 0) {
+      explain.textContent =
+        'Eliminator receives the ' +
+        Util.formatMoney(state.config.bountyValue) +
+        ' bounty from this player; player stays active with +1 rebuy.';
+    } else {
+      explain.textContent = 'Player stays active with +1 rebuy added.';
+    }
+
+    Util.openModal('modal-ko');
+  }
+
+  function renderLiveSchedulePreview() {
+    const state = Store.state;
+    const cfg = state.config;
+    const tl = cfg.timeline;
+    const curIdx = state.timer.currentIndex;
+    const showAnte = cfg.mode !== 'quick' && !!cfg.anteEnabled;
+
+    const table = document.getElementById('live-schedule-table');
+    const tbody = document.getElementById('live-schedule-body');
+    const summaryEl = document.getElementById('live-schedule-summary');
+
+    table.classList.toggle('hide-ante', !showAnte);
+    tbody.innerHTML = '';
+
+    const levels = tl.filter(function (x) { return x.type === 'level'; });
+    const breaks = tl.filter(function (x) { return x.type === 'break'; });
+    const hasUnlimited = levels.some(function (l) { return l.unlimited; });
+    const plannedMs = Store.getTotalPlannedMs(tl);
+
+    if (summaryEl) {
+      summaryEl.textContent =
+        levels.length +
+        ' levels' +
+        (hasUnlimited ? ' (final unlimited)' : '') +
+        ' • ' +
+        breaks.length +
+        (breaks.length === 1 ? ' break' : ' breaks') +
+        ' • ' +
+        (hasUnlimited ? 'Until final level: ' : 'Total planned: ') +
+        Util.formatDurationHuman(plannedMs);
+    }
+
+    tl.forEach(function (item, idx) {
+      const tr = document.createElement('tr');
+      if (item.type === 'break') tr.classList.add('break-row');
+      if (idx === curIdx) tr.classList.add('current-live-row');
+      else if (idx < curIdx) tr.classList.add('completed-live-row');
+
+      const statusHtml =
+        idx < curIdx
+          ? '<span class="muted small">✓ Done</span>'
+          : idx === curIdx
+          ? '<span class="badge">▶ Current</span>'
+          : '<span class="muted small">Upcoming</span>';
+
+      if (item.type === 'level') {
+        const durText = item.unlimited ? 'No limit (Overtime)' : item.durationMin + ' min';
+        tr.innerHTML =
+          '<td><span class="badge">L' +
+          item.levelNumber +
+          '</span></td>' +
+          '<td><strong>' +
+          Util.formatNumber(item.sb) +
+          ' / ' +
+          Util.formatNumber(item.bb) +
+          '</strong></td>' +
+          '<td class="col-ante">' +
+          (item.ante > 0 ? Util.formatNumber(item.ante) : '—') +
+          '</td>' +
+          '<td>' +
+          durText +
+          '</td>' +
+          '<td>' +
+          statusHtml +
+          '</td>';
+      } else {
+        const notePart = item.note ? ' <span class="muted">— ' + Util.escapeHtml(item.note) + '</span>' : '';
+        tr.innerHTML =
+          '<td><span class="badge badge-break">BREAK</span></td>' +
+          '<td><strong>' +
+          Util.escapeHtml(item.label || 'Break') +
+          '</strong>' +
+          notePart +
+          '</td>' +
+          '<td class="col-ante">—</td>' +
+          '<td>' +
+          item.durationMin +
+          ' min</td>' +
+          '<td>' +
+          statusHtml +
+          '</td>';
+      }
+
+      tbody.appendChild(tr);
+    });
+  }
+
+  function openLiveScheduleModal() {
+    renderLiveSchedulePreview();
+    Util.openModal('modal-schedule');
+  }
+
+  function getPlayersOrderedForStackCheckup() {
+    const players = Store.state.players || [];
+    const active = players.filter(function (p) {
+      return p.status === 'active';
+    });
+    const eliminated = players.filter(function (p) {
+      return p.status === 'eliminated';
+    });
+    return active.concat(eliminated);
+  }
+
+  function updateStackCheckupSummary() {
+    const summaryEl = document.getElementById('stack-checkup-summary');
+    if (!summaryEl) return;
+    const inputs = document.querySelectorAll('#stack-checkup-body .stack-check-input');
+    let enteredSum = 0;
+    let filledCount = 0;
+    inputs.forEach(function (inp) {
+      const raw = String(inp.value || '').trim();
+      if (raw !== '') {
+        const num = Number(raw);
+        if (isFinite(num) && num >= 0) {
+          enteredSum += num;
+          filledCount++;
+        }
+      }
+    });
+    const stats = Store.getTournamentStats();
+    const diff = enteredSum - stats.totalChips;
+    let diffText = '';
+    if (filledCount > 0 && stats.totalChips > 0) {
+      if (Math.abs(diff) < 0.01) {
+        diffText = ' • ✓ Matches total chips in play';
+      } else {
+        diffText =
+          ' • Difference vs chips in play: ' +
+          (diff > 0 ? '+' : '') +
+          Util.formatNumber(diff);
+      }
+    }
+    summaryEl.textContent =
+      'Entered total: ' +
+      Util.formatNumber(enteredSum) +
+      ' chips (total chips in play: ' +
+      Util.formatNumber(stats.totalChips) +
+      ')' +
+      diffText;
+  }
+
+  function openStackCheckupModal() {
+    const current = Store.getCurrentItem();
+    if (!current || current.type !== 'break') return;
+
+    const players = getPlayersOrderedForStackCheckup();
+    if (players.length === 0) {
+      Util.toast('Add players first to record stack checkups.');
+      return;
+    }
+
+    activeStackBreakItem = current;
+    const breakLabel = (current.label || '').trim() || 'Break ' + (current.breakNumber || '');
+    const previousCheckups = Store.getOrderedStackCheckups(Store.state.timer.currentIndex);
+    const existingCurrent = Store.getStackCheckup(current.id);
+    const savedStacks = (existingCurrent && existingCurrent.stacks) || {};
+
+    document.getElementById('stack-checkup-title').textContent =
+      '📊 Stack Checkup — ' + breakLabel;
+    document.getElementById('stack-checkup-subtitle').textContent =
+      previousCheckups.length > 0
+        ? 'Previous break checkups are read-only. Enter or update each player\'s current table chip stack.'
+        : 'Enter each player\'s current table chip stack (chips on the table only).';
+
+    const thead = document.getElementById('stack-checkup-head');
+    const tbody = document.getElementById('stack-checkup-body');
+
+    let headHtml = '<tr><th>Player</th>';
+    previousCheckups.forEach(function (prev) {
+      headHtml += '<th>' + Util.escapeHtml(prev.label || 'Previous Break') + '</th>';
+    });
+    headHtml += '<th>' + Util.escapeHtml(breakLabel) + ' (Current)</th></tr>';
+    thead.innerHTML = headHtml;
+
+    tbody.innerHTML = '';
+    const inputList = [];
+
+    players.forEach(function (p) {
+      const tr = document.createElement('tr');
+      if (p.status === 'eliminated') {
+        tr.classList.add('stack-row-eliminated');
+      }
+
+      const nameTd = document.createElement('td');
+      nameTd.innerHTML =
+        '<strong>' +
+        Util.escapeHtml(p.name) +
+        '</strong>' +
+        (p.status === 'eliminated'
+          ? ' <span class="mini-tag">Eliminated</span>'
+          : '');
+      tr.appendChild(nameTd);
+
+      // Previous break checkups as read-only text (no editing)
+      previousCheckups.forEach(function (prev) {
+        const td = document.createElement('td');
+        td.className = 'stack-prev-cell';
+        const val = prev.stacks && Object.prototype.hasOwnProperty.call(prev.stacks, p.id)
+          ? prev.stacks[p.id]
+          : null;
+        td.textContent = val !== null && val !== undefined ? Util.formatNumber(val) : '—';
+        tr.appendChild(td);
+      });
+
+      // Editable input for current break
+      const inputTd = document.createElement('td');
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.setAttribute('inputmode', 'numeric');
+      inp.setAttribute('pattern', '[0-9]*');
+      inp.setAttribute('autocomplete', 'off');
+      inp.className = 'input input-sm stack-check-input';
+      inp.setAttribute('data-player-id', p.id);
+      inp.placeholder = '0';
+      if (Object.prototype.hasOwnProperty.call(savedStacks, p.id)) {
+        inp.value = String(savedStacks[p.id]);
+      }
+
+      Util.attachNumericGuard(inp);
+      inp.addEventListener('input', updateStackCheckupSummary);
+      inputTd.appendChild(inp);
+      tr.appendChild(inputTd);
+      tbody.appendChild(tr);
+      inputList.push(inp);
+    });
+
+    // Enter key moves to next player's stack input for fast entry
+    inputList.forEach(function (inp, idx) {
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (idx + 1 < inputList.length) {
+            inputList[idx + 1].focus();
+            inputList[idx + 1].select && inputList[idx + 1].select();
+          }
+        }
+      });
+    });
+
+    updateStackCheckupSummary();
+    Util.openModal('modal-stack-checkup');
+    if (inputList.length > 0) {
+      setTimeout(function () {
+        inputList[0].focus();
+      }, 50);
+    }
+  }
+
+  function saveStackCheckupFromModal() {
+    if (!activeStackBreakItem) return;
+    const inputs = document.querySelectorAll('#stack-checkup-body .stack-check-input');
+    const stacks = {};
+    inputs.forEach(function (inp) {
+      const playerId = inp.getAttribute('data-player-id');
+      const raw = String(inp.value || '').trim();
+      if (playerId && raw !== '') {
+        const val = parseFloat(raw);
+        if (isFinite(val) && val >= 0) {
+          stacks[playerId] = val;
+        }
+      }
+    });
+
+    const breakLabel =
+      (activeStackBreakItem.label || '').trim() ||
+      'Break ' + (activeStackBreakItem.breakNumber || '');
+    Store.saveStackCheckup(activeStackBreakItem, stacks);
+    activeStackBreakItem = null;
+    Util.closeModal('modal-stack-checkup');
+    Util.toast('Saved stack checkup for ' + breakLabel);
+  }
+
+  function initGameUI() {
+    // Click anywhere on clock stage to pause / resume
+    const stage = document.getElementById('clock-stage');
+    stage.addEventListener('click', function () {
+      Timer.togglePause();
+    });
+
+    // Prevent clicks on host-bar & break-actions-bar from bubbling to clock-stage
+    document.getElementById('host-bar').addEventListener('click', function (e) {
+      e.stopPropagation();
+    });
+    document.getElementById('break-actions-bar').addEventListener('click', function (e) {
+      e.stopPropagation();
+    });
+
+    document.getElementById('btn-stack-checkup').addEventListener('click', openStackCheckupModal);
+    document
+      .getElementById('btn-save-stack-checkup')
+      .addEventListener('click', saveStackCheckupFromModal);
+
+    document.getElementById('btn-toggle-pause').addEventListener('click', function () {
+      Timer.togglePause();
+    });
+    document.getElementById('btn-minus-1m').addEventListener('click', function () {
+      Timer.adjustCurrentTimeMs(-60 * 1000);
+    });
+    document.getElementById('btn-plus-1m').addEventListener('click', function () {
+      Timer.adjustCurrentTimeMs(60 * 1000);
+    });
+    document.getElementById('btn-prev-level').addEventListener('click', function () {
+      Timer.prevStep();
+    });
+    document.getElementById('btn-next-level').addEventListener('click', function () {
+      Timer.nextStep();
+    });
+
+    // Toggle Tournament side panel
+    document.getElementById('btn-toggle-sidebar').addEventListener('click', function () {
+      sidebarOpen = !sidebarOpen;
+      renderTournamentPanel();
+    });
+
+    // Fullscreen toggle
+    document.getElementById('btn-fullscreen').addEventListener('click', function () {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen &&
+          document.documentElement.requestFullscreen().catch(function () {});
+      } else {
+        document.exitFullscreen && document.exitFullscreen().catch(function () {});
+      }
+    });
+
+    // Live schedule preview modal (read-only)
+    document.getElementById('btn-game-edit').addEventListener('click', openLiveScheduleModal);
+
+    // Confirm KO
+    document.getElementById('btn-confirm-ko').addEventListener('click', function () {
+      if (!koVictimId) return;
+      const killerId = document.getElementById('select-ko-killer').value || null;
+      const immediateRebuy = document.getElementById('chk-ko-immediate-rebuy').checked;
+      const victim = Store.state.players.find(function (p) { return p.id === koVictimId; });
+      const killer = killerId
+        ? Store.state.players.find(function (p) { return p.id === killerId; })
+        : null;
+
+      Store.recordKnockout(koVictimId, killerId, immediateRebuy);
+      Util.closeModal('modal-ko');
+
+      if (immediateRebuy) {
+        Util.toast(
+          victim.name +
+            ' rebought immediately' +
+            (killer && (Number(Store.state.config.bountyValue) || 0) > 0
+              ? ' • Bounty to ' + killer.name
+              : '')
+        );
+      } else {
+        Util.toast(
+          victim.name +
+            ' eliminated' +
+            (killer ? ' by ' + killer.name : '')
+        );
+        const remaining = Store.state.players.filter(function (p) {
+          return p.status === 'active';
+        });
+        if (remaining.length === 1 && Store.state.players.length >= 2) {
+          Util.toast(
+            '🏆 ' +
+              remaining[0].name +
+              ' is the last player standing! Click "Finish / Prizes" to settle payouts.'
+          );
+        }
+      }
+      koVictimId = null;
+    });
+
+    // Late player modal
+    document.getElementById('btn-late-player').addEventListener('click', function () {
+      const inp = document.getElementById('input-late-player-name');
+      inp.value = '';
+      Util.openModal('modal-late-player');
+      setTimeout(function () { inp.focus(); }, 50);
+    });
+
+    function submitLatePlayer() {
+      const inp = document.getElementById('input-late-player-name');
+      const name = (inp.value || '').trim();
+      if (!name) return;
+      Store.addPlayer(name, true);
+      Util.closeModal('modal-late-player');
+      Util.toast('Added late entry: ' + name);
+    }
+
+    document.getElementById('btn-confirm-late-player').addEventListener('click', submitLatePlayer);
+    document.getElementById('input-late-player-name').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitLatePlayer();
+      }
+    });
+
+    // Undo
+    document.getElementById('btn-undo-action').addEventListener('click', function () {
+      const undone = Store.undoLastAction();
+      if (undone) {
+        Util.toast('Undid: ' + undone);
+      }
+    });
+
+    // Subscribe to state ticks & changes
+    Store.subscribe(function (_state, reason) {
+      const gameView = document.getElementById('view-game');
+      if (!gameView || !gameView.classList.contains('active')) return;
+      renderClockDisplay();
+      if (reason !== 'tick') {
+        renderTournamentPanel();
+        const schedModal = document.getElementById('modal-schedule');
+        if (schedModal && !schedModal.classList.contains('hidden')) {
+          renderLiveSchedulePreview();
+        }
+      }
+    });
+  }
+
+  function renderFullGame() {
+    renderClockDisplay();
+    renderTournamentPanel();
+  }
+
+  Blindson.UIGame = {
+    init: initGameUI,
+    render: renderFullGame,
+  };
+})(window);
