@@ -10,6 +10,9 @@
   let activeView = 'view-home';
 
   function showView(viewId) {
+    if (viewId !== 'view-game' && Blindson.UIGame && Blindson.UIGame.exitFullscreen) {
+      Blindson.UIGame.exitFullscreen();
+    }
     activeView = viewId;
     document.querySelectorAll('.view').forEach(function (v) {
       v.classList.toggle('active', v.id === viewId);
@@ -117,9 +120,16 @@
     // Global keyboard shortcuts
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
-        document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(function (m) {
-          m.classList.add('hidden');
-        });
+        const openModals = document.querySelectorAll('.modal-backdrop:not(.hidden)');
+        if (openModals.length > 0) {
+          openModals.forEach(function (m) {
+            m.classList.add('hidden');
+          });
+          return;
+        }
+        if (Blindson.UIGame && Blindson.UIGame.isFullscreen && Blindson.UIGame.isFullscreen()) {
+          Blindson.UIGame.exitFullscreen();
+        }
         return;
       }
 
@@ -195,10 +205,14 @@
     });
 
     document.getElementById('btn-quit-game').addEventListener('click', function () {
-      const ok = global.confirm(
-        'Return to Home screen? Your current game remains saved so you can resume anytime.'
-      );
-      if (!ok) return;
+      Util.openModal('modal-quit-game');
+    });
+
+    document.getElementById('btn-confirm-quit-game').addEventListener('click', function () {
+      Util.closeModal('modal-quit-game');
+      if (Blindson.UIGame && Blindson.UIGame.exitFullscreen) {
+        Blindson.UIGame.exitFullscreen();
+      }
       Timer.pause();
       showView('view-home');
     });

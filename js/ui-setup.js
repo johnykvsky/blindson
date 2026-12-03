@@ -328,13 +328,13 @@
           '<td><span class="badge badge-break">BREAK</span></td>' +
           '<td colspan="' +
           (anteEnabled ? 3 : 2) +
-          '"><div style="display:flex;gap:6px;">' +
-          '<input type="text" class="input input-sm" data-field="label" value="' +
+          '"><div class="break-inputs-wrap">' +
+          '<input type="text" class="input input-sm break-label-input" data-field="label" value="' +
           escapeHtml(item.label) +
-          '" placeholder="Break label" style="width:120px;" />' +
-          '<input type="text" class="input input-sm" data-field="note" value="' +
+          '" placeholder="Break label" />' +
+          '<input type="text" class="input input-sm break-note-input" data-field="note" value="' +
           escapeHtml(item.note || '') +
-          '" placeholder="Optional note (e.g. Color up 5s)" style="flex:1;min-width:130px;" />' +
+          '" placeholder="Optional note (e.g. Color up 5s)" />' +
           '</div></td>' +
           '<td><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="input input-sm input-num" data-field="durationMin" value="' +
           item.durationMin +
@@ -643,15 +643,44 @@
       toast('Loaded preset: ' + preset.name);
     });
 
-    document.getElementById('btn-save-preset').addEventListener('click', function () {
-      const name = global.prompt('Enter a name for this blind structure preset:');
-      if (!name || !name.trim()) return;
-      const saved = Store.saveCustomPreset(name.trim(), Store.state.config.timeline);
+    function submitSavePreset() {
+      const inp = document.getElementById('input-preset-name');
+      const name = (inp ? inp.value : '').trim();
+      if (!name) {
+        toast('Please enter a preset name.');
+        if (inp) inp.focus();
+        return;
+      }
+      const saved = Store.saveCustomPreset(name, Store.state.config.timeline);
+      closeModal('modal-save-preset');
       renderPresetsDropdown();
       document.getElementById('select-preset').value = saved.id;
       document.getElementById('btn-delete-preset').classList.remove('hidden');
       toast('Saved preset: ' + saved.name);
+    }
+
+    document.getElementById('btn-save-preset').addEventListener('click', function () {
+      const inp = document.getElementById('input-preset-name');
+      if (inp) inp.value = '';
+      openModal('modal-save-preset');
+      if (inp) {
+        setTimeout(function () { inp.focus(); }, 50);
+      }
     });
+
+    const confirmSavePresetBtn = document.getElementById('btn-confirm-save-preset');
+    if (confirmSavePresetBtn) {
+      confirmSavePresetBtn.addEventListener('click', submitSavePreset);
+    }
+    const presetNameInp = document.getElementById('input-preset-name');
+    if (presetNameInp) {
+      presetNameInp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitSavePreset();
+        }
+      });
+    }
 
     document.getElementById('btn-delete-preset').addEventListener('click', function () {
       const sel = document.getElementById('select-preset');

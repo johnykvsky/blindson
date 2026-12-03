@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Blindson — Poker Blinds &amp; Tournament Timer</title>
   <link rel="stylesheet" href="css/styles.css" />
 </head>
@@ -52,7 +52,10 @@
 
         <footer class="home-footer">
           <button id="btn-home-sound-test" class="btn btn-ghost btn-sm">🔊 Sound Settings &amp; Test</button>
-          <span class="muted">Works 100% offline • Auto-saves progress</span>
+          <div class="home-footer-meta">
+            <span class="muted">Works 100% offline • Auto-saves progress</span>
+            <span id="app-version" class="app-version" aria-label="Application version">v0.0.2</span>
+          </div>
         </footer>
       </div>
     </section>
@@ -205,20 +208,22 @@
         </div>
 
         <div class="topbar-right">
-          <button id="btn-game-sound" class="btn btn-ghost btn-sm" title="Sound settings &amp; mute">🔊</button>
-          <button id="btn-game-edit" class="btn btn-ghost btn-sm" title="Preview full blinds &amp; breaks schedule">📋 Schedule</button>
-          <button id="btn-toggle-sidebar" class="btn btn-ghost btn-sm" title="Toggle Tournament Panel">👥 Players</button>
-          <button id="btn-fullscreen" class="btn btn-ghost btn-sm" title="Toggle Fullscreen (F)">⛶</button>
-          <button id="btn-finish-game" class="btn btn-gold btn-sm">🏆 Finish / Prizes</button>
-          <button id="btn-quit-game" class="btn btn-ghost btn-sm" title="Exit to home">✕</button>
+          <button type="button" id="btn-game-sound" class="btn btn-ghost btn-sm" title="Sound settings &amp; mute" aria-label="Sound settings">🔊</button>
+          <button type="button" id="btn-game-edit" class="btn btn-ghost btn-sm" title="Preview full blinds &amp; breaks schedule">📋 Schedule</button>
+          <button type="button" id="btn-toggle-sidebar" class="btn btn-ghost btn-sm" title="Toggle Tournament Panel">👥 Players</button>
+          <button type="button" id="btn-fullscreen" class="btn btn-ghost btn-sm" title="Toggle Fullscreen (F)" aria-label="Toggle Fullscreen" aria-pressed="false">⛶</button>
+          <button type="button" id="btn-finish-game" class="btn btn-gold btn-sm">🏆 Finish / Prizes</button>
+          <button type="button" id="btn-quit-game" class="btn btn-ghost btn-sm" title="Exit to home" aria-label="Exit to home">✕</button>
         </div>
       </header>
 
       <div class="game-workspace" id="game-workspace">
         <!-- Main Clock Canvas: CLICK ANYWHERE TO PAUSE/RESUME -->
-        <main class="clock-stage" id="clock-stage" role="button" tabindex="0" aria-label="Click anywhere to pause or resume timer">
+        <main class="clock-stage" id="clock-stage" role="button" tabindex="0" aria-label="Tap anywhere to pause or resume timer">
+          <button type="button" id="btn-exit-fullscreen" class="btn btn-ghost btn-sm exit-fullscreen-btn" title="Exit Fullscreen (Esc)" aria-label="Exit Fullscreen">✕ Exit Fullscreen</button>
+
           <div id="paused-ribbon" class="paused-ribbon hidden">
-            <span>⏸ PAUSED — CLICK ANYWHERE OR PRESS SPACE TO RESUME</span>
+            <span>⏸ PAUSED — TAP OR PRESS SPACE TO RESUME</span>
           </div>
 
           <div class="clock-hero">
@@ -261,11 +266,11 @@
 
           <!-- Discreet Host Transport Controls (stops propagation so clicks don't toggle pause) -->
           <div class="host-bar" id="host-bar">
-            <button id="btn-prev-level" class="btn btn-secondary btn-sm" title="Previous level / break">⏮ Prev</button>
-            <button id="btn-minus-1m" class="btn btn-secondary btn-sm" title="Subtract 1 minute">-1m</button>
-            <button id="btn-toggle-pause" class="btn btn-primary btn-sm">⏸ Pause</button>
-            <button id="btn-plus-1m" class="btn btn-secondary btn-sm" title="Add 1 minute">+1m</button>
-            <button id="btn-next-level" class="btn btn-secondary btn-sm" title="Skip to next level / break">Next ⏭</button>
+            <button type="button" id="btn-prev-level" class="btn btn-secondary btn-sm" title="Previous level / break">⏮ <span class="host-btn-label">Prev</span></button>
+            <button type="button" id="btn-minus-1m" class="btn btn-secondary btn-sm" title="Subtract 1 minute">-1m</button>
+            <button type="button" id="btn-toggle-pause" class="btn btn-primary btn-sm">⏸ Pause</button>
+            <button type="button" id="btn-plus-1m" class="btn btn-secondary btn-sm" title="Add 1 minute">+1m</button>
+            <button type="button" id="btn-next-level" class="btn btn-secondary btn-sm" title="Skip to next level / break"><span class="host-btn-label">Next</span> ⏭</button>
           </div>
         </main>
 
@@ -629,11 +634,45 @@
     </div>
   </div>
 
+  <!-- Quit Game Confirmation Modal (replaces native window.confirm for mobile reliability) -->
+  <div id="modal-quit-game" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="quit-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="quit-modal-title">Return to Home Screen?</h3>
+        <button type="button" class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-quit-game" aria-label="Cancel">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin: 0;">Your current game remains saved so you can resume anytime.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-quit-game">Stay in Game</button>
+        <button type="button" id="btn-confirm-quit-game" class="btn btn-primary">Return to Home</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save Preset Modal (replaces native window.prompt for mobile reliability) -->
+  <div id="modal-save-preset" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="save-preset-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="save-preset-modal-title">Save Blind Structure Preset</h3>
+        <button type="button" class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-save-preset" aria-label="Cancel">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-field">
+          <label for="input-preset-name">Preset Name</label>
+          <input type="text" id="input-preset-name" class="input" placeholder="e.g. Friday Deep Stack" autocomplete="off" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-save-preset">Cancel</button>
+        <button type="button" id="btn-confirm-save-preset" class="btn btn-primary">Save Preset</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container"></div>
-
-  <!-- App Version -->
-  <div id="app-version" class="app-version" aria-label="Application version">v0.0.2</div>
 
   <!-- Ordered plain scripts (file:// compatible, zero build required) -->
   <script src="js/defaults.js"></script>

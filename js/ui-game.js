@@ -10,6 +10,91 @@
   let koVictimId = null;
   let sidebarOpen = true;
   let activeStackBreakItem = null;
+  let isClockFullscreen = false;
+  let enteredNativeFullscreen = false;
+
+  function getNativeFullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function applyFullscreenClasses(active) {
+    document.body.classList.toggle('clock-fullscreen', active);
+    const gameView = document.getElementById('view-game');
+    if (gameView) {
+      gameView.classList.toggle('is-fullscreen', active);
+    }
+    const fsBtn = document.getElementById('btn-fullscreen');
+    if (fsBtn) {
+      fsBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      fsBtn.title = active ? 'Exit Fullscreen (Esc / F)' : 'Toggle Fullscreen (F)';
+    }
+  }
+
+  function enterFullscreen() {
+    isClockFullscreen = true;
+    enteredNativeFullscreen = false;
+    applyFullscreenClasses(true);
+
+    // Progressive enhancement: also request native browser fullscreen when supported
+    const root = document.documentElement;
+    const req = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (typeof req === 'function' && !getNativeFullscreenElement()) {
+      try {
+        const res = req.call(root);
+        if (res && typeof res.catch === 'function') {
+          res.catch(function () {
+            // Stay in CSS fullscreen focus mode (e.g. iOS Safari / WebView)
+          });
+        }
+      } catch (err) {
+        // Stay in CSS fullscreen focus mode
+      }
+    }
+  }
+
+  function exitFullscreen() {
+    if (!isClockFullscreen && !getNativeFullscreenElement()) return;
+    isClockFullscreen = false;
+    enteredNativeFullscreen = false;
+    applyFullscreenClasses(false);
+
+    if (getNativeFullscreenElement()) {
+      const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+      if (typeof exitFn === 'function') {
+        try {
+          const res = exitFn.call(document);
+          if (res && typeof res.catch === 'function') {
+            res.catch(function () {});
+          }
+        } catch (err) {
+          // ignore
+        }
+      }
+    }
+  }
+
+  function toggleFullscreen() {
+    if (isClockFullscreen) {
+      exitFullscreen();
+    } else {
+      enterFullscreen();
+    }
+  }
+
+  function handleNativeFullscreenChange() {
+    if (getNativeFullscreenElement()) {
+      enteredNativeFullscreen = true;
+      const gameView = document.getElementById('view-game');
+      if (gameView && gameView.classList.contains('active') && !isClockFullscreen) {
+        isClockFullscreen = true;
+        applyFullscreenClasses(true);
+      }
+    } else if (enteredNativeFullscreen && isClockFullscreen) {
+      isClockFullscreen = false;
+      enteredNativeFullscreen = false;
+      applyFullscreenClasses(false);
+    }
+  }
 
   function renderClockDisplay() {
     const state = Store.state;
@@ -740,17 +825,29 @@
     document.getElementById('btn-toggle-sidebar').addEventListener('click', function () {
       sidebarOpen = !sidebarOpen;
       renderTournamentPanel();
-    });
-
-    // Fullscreen toggle
-    document.getElementById('btn-fullscreen').addEventListener('click', function () {
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen &&
-          document.documentElement.requestFullscreen().catch(function () {});
-      } else {
-        document.exitFullscreen && document.exitFullscreen().catch(function () {});
+      if (sidebarOpen && global.innerWidth <= 980) {
+        const panel = document.getElementById('tournament-panel');
+        if (panel && typeof panel.scrollIntoView === 'function') {
+          panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       }
     });
+
+    // Fullscreen focus mode toggle (works on iOS/mobile via CSS fullscreen + native Fullscreen API when available)
+    document.getElementById('btn-fullscreen').addEventListener('click', function () {
+      toggleFullscreen();
+    });
+
+    const exitFsBtn = document.getElementById('btn-exit-fullscreen');
+    if (exitFsBtn) {
+      exitFsBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        exitFullscreen();
+      });
+    }
+
+    document.addEventListener('fullscreenchange', handleNativeFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleNativeFullscreenChange);
 
     // Live schedule preview modal (read-only)
     document.getElementById('btn-game-edit').addEventListener('click', openLiveScheduleModal);
@@ -852,5 +949,11 @@
   Blindson.UIGame = {
     init: initGameUI,
     render: renderFullGame,
+    enterFullscreen: enterFullscreen,
+    exitFullscreen: exitFullscreen,
+    toggleFullscreen: toggleFullscreen,
+    isFullscreen: function () {
+      return isClockFullscreen;
+    },
   };
 })(window);
