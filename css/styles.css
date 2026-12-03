@@ -148,6 +148,18 @@ code {
   color: #fff;
 }
 
+.btn-out {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.38);
+  color: #fca5a5;
+}
+
+.btn-out:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(239, 68, 68, 0.58);
+  color: #fecaca;
+}
+
 .btn-ghost {
   background: transparent;
   border-color: var(--border);
@@ -547,6 +559,13 @@ input[type="number"] {
   margin-bottom: 14px;
 }
 
+.schedule-toggle-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
 .schedule-quick-actions {
   display: flex;
   flex-wrap: wrap;
@@ -703,6 +722,63 @@ input[type="number"] {
   display: flex;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.dealer-config-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  padding: 9px 10px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+
+.dealer-config-field,
+.dealer-config-seat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dealer-config-field label,
+.dealer-config-seat label {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.dealer-config-field select,
+.dealer-config-seat select {
+  width: 100%;
+}
+
+.dealer-config-seat select {
+  min-width: 96px;
+}
+
+.dealer-config-seat select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dealer-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  margin-left: 6px;
+  vertical-align: middle;
 }
 
 .player-setup-list {
@@ -1191,9 +1267,39 @@ input[type="number"] {
 .break-actions-bar {
   margin-top: 6px;
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
   cursor: default;
+}
+
+.shuffle-players-list {
+  max-height: 55vh;
+}
+
+.shuffle-players-list .shuffle-seat-dealer {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.shuffle-players-list .shuffle-seat-empty {
+  opacity: 0.45;
+  border-style: dashed;
+}
+
+.shuffle-players-list.is-shuffled .player-setup-item:not(.shuffle-seat-dealer) {
+  animation: shuffleFlash 0.35s ease;
+}
+
+@keyframes shuffleFlash {
+  0% {
+    border-color: rgba(245, 158, 11, 0.75);
+    background: rgba(245, 158, 11, 0.14);
+  }
+  100% {
+    border-color: var(--border);
+    background: var(--bg-input);
+  }
 }
 
 .next-strip {
@@ -1314,12 +1420,13 @@ input[type="number"] {
 
 .panel-actions-bar {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
   justify-content: space-between;
 }
 
 .panel-actions-bar .btn {
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 .players-scroll {

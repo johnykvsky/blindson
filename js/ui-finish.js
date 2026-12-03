@@ -63,7 +63,7 @@
     const stats = Store.getTournamentStats();
     const effectivePool = getEffectiveMainPrizePool();
     const adjusted = isMainPrizePoolAdjusted();
-    const hasBounty = (Number(cfg.bountyValue) || 0) > 0;
+    const hasBounty = Blindson.State.getEffectiveBountyValue(cfg) > 0;
 
     [1, 2].forEach(function (idx) {
       const inp = document.getElementById('input-main-pool-' + idx);
@@ -364,7 +364,7 @@
       return false;
     }
 
-    const hasBounty = (Number(cfg.bountyValue) || 0) > 0;
+    const hasBounty = Blindson.State.getEffectiveBountyValue(cfg) > 0;
     const settlement = Prizes.buildSettlement(state, winnerIds, calc.amounts);
     lastSettlement = settlement;
 
@@ -505,7 +505,7 @@
   function copySummaryToClipboard() {
     if (!lastSettlement) return;
     const cfg = Store.state.config;
-    const hasBounty = (Number(cfg.bountyValue) || 0) > 0;
+    const hasBounty = Blindson.State.getEffectiveBountyValue(cfg) > 0;
     const lines = [
       '🏆 ' + (cfg.name || 'Poker Tournament') + ' — Final Results',
       'Main Prize Pool: ' +

@@ -54,7 +54,7 @@
           <button id="btn-home-sound-test" class="btn btn-ghost btn-sm">🔊 Sound Settings &amp; Test</button>
           <div class="home-footer-meta">
             <span class="muted">Works 100% offline • Auto-saves progress</span>
-            <span id="app-version" class="app-version" aria-label="Application version">v0.0.3</span>
+            <span id="app-version" class="app-version" aria-label="Application version">v0.0.4</span>
           </div>
         </footer>
       </div>
@@ -97,14 +97,16 @@
           </div>
 
           <div class="schedule-toggles">
-            <label class="checkbox-label" id="lbl-ante-toggle">
-              <input type="checkbox" id="chk-ante-enabled" />
-              <span>Enable Ante</span>
-            </label>
-            <label class="checkbox-label">
-              <input type="checkbox" id="chk-warn-blinds" />
-              <span>5s countdown before blinds go up</span>
-            </label>
+            <div class="schedule-toggle-group" id="schedule-toggle-group">
+              <label class="checkbox-label" id="lbl-ante-toggle">
+                <input type="checkbox" id="chk-ante-enabled" />
+                <span>Enable Ante</span>
+              </label>
+              <label class="checkbox-label" id="lbl-bounty-toggle">
+                <input type="checkbox" id="chk-bounty-enabled" />
+                <span>Enable Bounty</span>
+              </label>
+            </div>
             <div class="schedule-quick-actions">
               <button id="btn-add-level" class="btn btn-secondary btn-sm">+ Add Level</button>
               <button id="btn-add-break" class="btn btn-secondary btn-sm">+ Add Break</button>
@@ -138,15 +140,15 @@
             <div class="form-grid">
               <div class="form-field full">
                 <label for="input-game-name">Tournament Name</label>
-                <input type="text" id="input-game-name" class="input" placeholder="Friday Poker Night" />
+                <input type="text" id="input-game-name" class="input" maxlength="60" placeholder="Friday Poker Night" />
               </div>
 
-              <div class="form-field">
+              <div class="form-field" id="field-starting-stack">
                 <label for="input-starting-stack">Starting Stack (chips)</label>
                 <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-starting-stack" class="input" autocomplete="off" />
               </div>
 
-              <div class="form-field">
+              <div class="form-field" id="field-bounty-value">
                 <label for="input-bounty-value">Bounty (per KO)</label>
                 <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-bounty-value" class="input" autocomplete="off" />
               </div>
@@ -183,6 +185,30 @@
             <div class="add-player-row">
               <input type="text" id="input-new-player" class="input" placeholder="Player name (or paste comma-separated list)" />
               <button id="btn-add-player" class="btn btn-primary">Add</button>
+            </div>
+
+            <div class="dealer-config-row" id="setup-dealer-row">
+              <div class="dealer-config-field">
+                <label for="select-setup-dealer">Dealer (fixed seat)</label>
+                <select id="select-setup-dealer" class="input input-sm">
+                  <option value="">— None (shuffle all) —</option>
+                </select>
+              </div>
+              <div class="dealer-config-seat">
+                <label for="select-setup-dealer-seat" id="lbl-setup-dealer-seat">Seat (1–10)</label>
+                <select id="select-setup-dealer-seat" class="input input-sm">
+                  <option value="1">Seat 1</option>
+                  <option value="2">Seat 2</option>
+                  <option value="3">Seat 3</option>
+                  <option value="4">Seat 4</option>
+                  <option value="5" selected>Seat 5</option>
+                  <option value="6">Seat 6</option>
+                  <option value="7">Seat 7</option>
+                  <option value="8">Seat 8</option>
+                  <option value="9">Seat 9</option>
+                  <option value="10">Seat 10</option>
+                </select>
+              </div>
             </div>
 
             <ul id="setup-player-list" class="player-setup-list"></ul>
@@ -254,6 +280,7 @@
 
             <div id="break-actions-bar" class="break-actions-bar hidden">
               <button type="button" id="btn-stack-checkup" class="btn btn-gold btn-lg">📊 Stack Checkup</button>
+              <button type="button" id="btn-shuffle-players" class="btn btn-secondary btn-lg">🎲 Shuffle Players</button>
             </div>
 
             <div class="next-strip">
@@ -314,7 +341,8 @@
           </div>
 
           <div class="panel-actions-bar">
-            <button id="btn-late-player" class="btn btn-secondary btn-sm">+ Late Player</button>
+            <button id="btn-late-player" class="btn btn-secondary btn-sm" title="Add late entry player">+ Late</button>
+            <button id="btn-change-dealer" class="btn btn-secondary btn-sm" title="Set or switch fixed dealer">♠ Dealer</button>
             <button id="btn-undo-action" class="btn btn-ghost btn-sm" disabled>↩ Undo</button>
           </div>
 
@@ -579,12 +607,89 @@
       <div class="modal-body">
         <div class="form-field">
           <label for="input-late-player-name">Player Name</label>
-          <input type="text" id="input-late-player-name" class="input" placeholder="Enter name" />
+          <input type="text" id="input-late-player-name" class="input" maxlength="32" placeholder="Enter name" />
         </div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" data-close-modal="modal-late-player">Cancel</button>
         <button id="btn-confirm-late-player" class="btn btn-primary">Add Player</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Change Dealer Modal (Mid-game) -->
+  <div id="modal-dealer" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dealer-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="dealer-modal-title">♠ Change Dealer</h3>
+          <p id="dealer-modal-subtitle" class="muted small" style="margin:4px 0 0;">Lock a player to a fixed dealer seat</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-dealer" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="dealer-config-row" style="margin-bottom: 0;">
+          <div class="dealer-config-field">
+            <label for="select-live-dealer">Dealer (fixed seat)</label>
+            <select id="select-live-dealer" class="input input-sm">
+              <option value="">— None (shuffle all) —</option>
+            </select>
+          </div>
+          <div class="dealer-config-seat">
+            <label for="select-live-dealer-seat" id="lbl-live-dealer-seat">Seat (1–10)</label>
+            <select id="select-live-dealer-seat" class="input input-sm"></select>
+          </div>
+        </div>
+        <p class="muted small" style="margin: 10px 0 0;">
+          The new dealer moves immediately to the selected seat (swapping any occupant). Knocked-out dealers keep their fixed seat until changed.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-dealer">Cancel</button>
+        <button type="button" id="btn-confirm-dealer" class="btn btn-gold">Save Dealer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Break Shuffle Players Modal -->
+  <div id="modal-shuffle-players" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shuffle-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="shuffle-modal-title">🎲 Shuffle Players</h3>
+          <p id="shuffle-players-subtitle" class="muted small" style="margin:4px 0 0;">Randomize seating order for active players</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-shuffle-players" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="dealer-config-row" id="modal-dealer-row">
+          <div class="dealer-config-field">
+            <label for="select-modal-dealer">Dealer (fixed seat)</label>
+            <select id="select-modal-dealer" class="input input-sm">
+              <option value="">— None (shuffle all) —</option>
+            </select>
+          </div>
+          <div class="dealer-config-seat">
+            <label for="select-modal-dealer-seat" id="lbl-modal-dealer-seat">Seat (1–10)</label>
+            <select id="select-modal-dealer-seat" class="input input-sm">
+              <option value="1">Seat 1</option>
+              <option value="2">Seat 2</option>
+              <option value="3">Seat 3</option>
+              <option value="4">Seat 4</option>
+              <option value="5" selected>Seat 5</option>
+              <option value="6">Seat 6</option>
+              <option value="7">Seat 7</option>
+              <option value="8">Seat 8</option>
+              <option value="9">Seat 9</option>
+              <option value="10">Seat 10</option>
+            </select>
+          </div>
+        </div>
+        <ul id="shuffle-players-list" class="player-setup-list shuffle-players-list"></ul>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-shuffle-players">Close</button>
+        <button type="button" id="btn-do-shuffle-players" class="btn btn-gold">🎲 Shuffle</button>
       </div>
     </div>
   </div>
@@ -670,7 +775,7 @@
       <div class="modal-body">
         <div class="form-field">
           <label for="input-preset-name">Preset Name</label>
-          <input type="text" id="input-preset-name" class="input" placeholder="e.g. Friday Deep Stack" autocomplete="off" />
+          <input type="text" id="input-preset-name" class="input" maxlength="60" placeholder="e.g. Friday Deep Stack" autocomplete="off" />
         </div>
       </div>
       <div class="modal-footer">

@@ -78,8 +78,6 @@
 
     document.getElementById('chk-sound-warn-blinds').addEventListener('change', function (e) {
       Store.state.config.warnBeforeBlindsUp = e.target.checked;
-      const setupChk = document.getElementById('chk-warn-blinds');
-      if (setupChk) setupChk.checked = e.target.checked;
       Store.save();
     });
 

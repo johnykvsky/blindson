@@ -8,48 +8,155 @@
     return JSON.parse(JSON.stringify(obj));
   }
 
+  function isPlainObject(val) {
+    return !!val && typeof val === 'object' && !Array.isArray(val);
+  }
+
+  function clampInt(val, min, max, fallback) {
+    if (val === '' || val === null || val === undefined || typeof val === 'boolean') {
+      return fallback;
+    }
+    const num = Number(val);
+    if (!isFinite(num)) return fallback;
+    return Math.min(max, Math.max(min, Math.floor(num)));
+  }
+
+  function isSafeId(id) {
+    return typeof id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(id);
+  }
+
   /**
-   * Ensure timeline invariants:
-   * - Levels are numbered sequentially (computed metadata)
-   * - Only the last level can be unlimited; any non-last level gets at least 1 min
+   * Ensure timeline invariants with strict field allowlisting & finite bounds:
+   * - Only valid 'level' and 'break' objects are kept (capped at maxTimelineItems)
+   * - Arbitrary extra properties are dropped
+   * - IDs are validated & deduplicated (or regenerated when options.regenerateIds is true)
+   * - Levels are numbered sequentially; only the last level can be unlimited
    */
-  function normalizeTimeline(timeline) {
-    const list = (timeline || []).map(function (item) {
-      return deepClone(item);
-    });
-    let lastLevelIdx = -1;
-    for (let i = 0; i < list.length; i++) {
-      if (list[i].type === 'level') lastLevelIdx = i;
+  function normalizeTimeline(timeline, options) {
+    const opts = options || {};
+    const regenerateIds = !!opts.regenerateIds;
+    const maxItems = Defaults.TEXT_LIMITS.maxTimelineItems || 200;
+    const maxBlind = Defaults.TEXT_LIMITS.maxBlindValue || 1000000000;
+    const maxDur = Defaults.TEXT_LIMITS.maxDurationMin || 1440;
+
+    const rawList = Array.isArray(timeline) ? timeline.slice(0, maxItems) : [];
+    const filtered = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const raw = rawList[i];
+      if (!isPlainObject(raw)) continue;
+      if (raw.type !== 'level' && raw.type !== 'break') continue;
+      filtered.push(raw);
     }
 
+    let lastLevelIdx = -1;
+    for (let i = 0; i < filtered.length; i++) {
+      if (filtered[i].type === 'level') lastLevelIdx = i;
+    }
+
+    const seenIds = {};
+    const result = [];
     let levelNum = 0;
     let breakNum = 0;
-    for (let i = 0; i < list.length; i++) {
-      const item = list[i];
-      if (!item.id) item.id = Defaults.uid(item.type === 'break' ? 'brk' : 'lvl');
-      if (item.type === 'level') {
+
+    for (let i = 0; i < filtered.length; i++) {
+      const raw = filtered[i];
+      const prefix = raw.type === 'break' ? 'brk' : 'lvl';
+      let id = !regenerateIds && isSafeId(raw.id) && !seenIds[raw.id]
+        ? raw.id
+        : Defaults.uid(prefix);
+      while (seenIds[id]) {
+        id = Defaults.uid(prefix);
+      }
+      seenIds[id] = true;
+
+      if (raw.type === 'level') {
         levelNum++;
-        item.levelNumber = levelNum;
-        item.sb = Math.max(0, Number(item.sb) || 0);
-        item.bb = Math.max(0, Number(item.bb) || 0);
-        item.ante = Math.max(0, Number(item.ante) || 0);
-        if (i !== lastLevelIdx) {
-          item.unlimited = false;
-        }
-        if (item.unlimited) {
-          item.durationMin = 0;
-        } else {
-          item.durationMin = Math.max(1, Number(item.durationMin) || 10);
-        }
+        const unlimited = i === lastLevelIdx && raw.unlimited === true;
+        result.push({
+          id: id,
+          type: 'level',
+          levelNumber: levelNum,
+          sb: clampInt(raw.sb, 0, maxBlind, 0),
+          bb: clampInt(raw.bb, 0, maxBlind, 0),
+          ante: clampInt(raw.ante, 0, maxBlind, 0),
+          durationMin: unlimited ? 0 : clampInt(raw.durationMin, 1, maxDur, 10),
+          unlimited: unlimited,
+        });
       } else {
         breakNum++;
-        item.breakNumber = breakNum;
-        item.label = (item.label || '').trim() || 'Break ' + breakNum;
-        item.durationMin = Math.max(1, Number(item.durationMin) || 10);
-        item.note = (item.note || '').trim();
+        result.push({
+          id: id,
+          type: 'break',
+          breakNumber: breakNum,
+          label:
+            Defaults.sanitizeText(raw.label, Defaults.TEXT_LIMITS.breakLabel, 'text') ||
+            'Break ' + breakNum,
+          durationMin: clampInt(raw.durationMin, 1, maxDur, 10),
+          note: Defaults.sanitizeText(raw.note, Defaults.TEXT_LIMITS.breakNote, 'text'),
+        });
       }
     }
-    return list;
+
+    return result;
+  }
+
+  function isValidOptionalNumber(val) {
+    if (val === undefined || val === null) return true;
+    if (typeof val !== 'number' && typeof val !== 'string') return false;
+    if (typeof val === 'string' && val.trim() === '') return false;
+    const num = Number(val);
+    return isFinite(num) && num >= 0;
+  }
+
+  function validateImportedSchedule(parsed) {
+    if (!parsed || typeof parsed !== 'object') {
+      return { ok: false, error: 'Invalid JSON structure file' };
+    }
+    const rawTimeline = Array.isArray(parsed) ? parsed : parsed.timeline;
+    if (!Array.isArray(rawTimeline) || rawTimeline.length === 0) {
+      return { ok: false, error: 'Invalid JSON: missing timeline array' };
+    }
+    const maxItems = Defaults.TEXT_LIMITS.maxTimelineItems || 200;
+    if (rawTimeline.length > maxItems) {
+      return { ok: false, error: 'Schedule too large (max ' + maxItems + ' rows)' };
+    }
+
+    let levelCount = 0;
+    for (let i = 0; i < rawTimeline.length; i++) {
+      const item = rawTimeline[i];
+      if (!isPlainObject(item)) {
+        return { ok: false, error: 'Invalid row in schedule at position ' + (i + 1) };
+      }
+      if (item.type === 'level') {
+        levelCount++;
+        if (
+          !isValidOptionalNumber(item.sb) ||
+          !isValidOptionalNumber(item.bb) ||
+          !isValidOptionalNumber(item.ante) ||
+          !isValidOptionalNumber(item.durationMin)
+        ) {
+          return { ok: false, error: 'Invalid numeric values in level ' + levelCount };
+        }
+      } else if (item.type === 'break') {
+        if (!isValidOptionalNumber(item.durationMin)) {
+          return { ok: false, error: 'Invalid break duration at position ' + (i + 1) };
+        }
+      } else {
+        return { ok: false, error: 'Unsupported row type at position ' + (i + 1) };
+      }
+    }
+
+    if (levelCount === 0) {
+      return { ok: false, error: 'Schedule must contain at least one blind level' };
+    }
+
+    const timeline = normalizeTimeline(rawTimeline, { regenerateIds: true });
+    const anteEnabled =
+      !Array.isArray(parsed) && typeof parsed.anteEnabled === 'boolean'
+        ? parsed.anteEnabled
+        : null;
+
+    return { ok: true, timeline: timeline, anteEnabled: anteEnabled };
   }
 
   function createEmptyState(mode) {
@@ -101,10 +208,23 @@
     return count * base;
   }
 
+  function isBountyEnabled(config) {
+    return !!(config && config.mode !== 'quick' && config.bountyEnabled);
+  }
+
+  function getEffectiveBountyValue(config) {
+    if (!isBountyEnabled(config)) return 0;
+    return Math.max(0, Number(config.bountyValue) || 0);
+  }
+
+  function normalizePlayerName(name) {
+    return Defaults.sanitizeText(name, Defaults.TEXT_LIMITS.playerName, 'name').toLowerCase();
+  }
+
   function createPlayer(name, seatNumber) {
     return {
       id: Defaults.uid('plr'),
-      name: String(name || '').trim(),
+      name: Defaults.sanitizeText(name, Defaults.TEXT_LIMITS.playerName, 'name'),
       seat: seatNumber || null,
       status: 'active', // 'active' | 'eliminated'
       rebuys: 0,
@@ -156,7 +276,22 @@
           return null;
         }
         parsed.config.timeline = normalizeTimeline(parsed.config.timeline);
+        parsed.config.name = Defaults.sanitizeText(
+          parsed.config.name,
+          Defaults.TEXT_LIMITS.tournamentName
+        );
         parsed.config.progressiveRebuy = !!parsed.config.progressiveRebuy;
+        if (typeof parsed.config.bountyEnabled !== 'boolean') {
+          parsed.config.bountyEnabled = (Number(parsed.config.bountyValue) || 0) > 0;
+        }
+        if (typeof parsed.config.dealerPlayerId !== 'string') {
+          parsed.config.dealerPlayerId = null;
+        }
+        const savedMaxSeats = Math.max(
+          10,
+          Array.isArray(parsed.players) ? parsed.players.length : 0
+        );
+        parsed.config.dealerSeat = clampInt(parsed.config.dealerSeat, 1, savedMaxSeats, 5);
         if (!parsed.stackCheckups || typeof parsed.stackCheckups !== 'object') {
           parsed.stackCheckups = {};
         }
@@ -177,6 +312,10 @@
 
     setState: function (nextState, reason, skipSave) {
       nextState.config.timeline = normalizeTimeline(nextState.config.timeline);
+      nextState.config.name = Defaults.sanitizeText(
+        nextState.config.name,
+        Defaults.TEXT_LIMITS.tournamentName
+      );
       this.state = nextState;
       if (!skipSave) this.save();
       this.emit(reason || 'update');
@@ -206,7 +345,9 @@
       const list = this.getCustomPresets();
       const preset = {
         id: Defaults.uid('preset'),
-        name: String(name || 'Custom Structure').trim(),
+        name:
+          Defaults.sanitizeText(name, Defaults.TEXT_LIMITS.tournamentName, 'text') ||
+          'Custom Structure',
         builtIn: false,
         timeline: normalizeTimeline(timeline),
       };
@@ -228,6 +369,8 @@
         label: label,
         players: deepClone(this.state.players),
         events: deepClone(this.state.events),
+        dealerPlayerId: this.state.config.dealerPlayerId || null,
+        dealerSeat: this.state.config.dealerSeat,
       };
       this.state.undoStack.push(snapshot);
       if (this.state.undoStack.length > 30) {
@@ -235,15 +378,194 @@
       }
     },
 
+    hasPlayerName: function (name) {
+      const key = normalizePlayerName(name);
+      if (!key) return false;
+      return this.state.players.some(function (p) {
+        return normalizePlayerName(p.name) === key;
+      });
+    },
+
+    getDealerPlayer: function () {
+      const cfg = this.state.config;
+      if (!cfg || !cfg.dealerPlayerId) return null;
+      return (
+        this.state.players.find(function (p) {
+          return p.id === cfg.dealerPlayerId;
+        }) || null
+      );
+    },
+
+    getTableSeatCount: function (activeOnly) {
+      const players = this.state.players || [];
+      if (!activeOnly) {
+        return Math.max(10, players.length);
+      }
+      const activeCount = players.filter(function (p) {
+        return p.status === 'active';
+      }).length;
+      const dealer = this.getDealerPlayer();
+      const extraEliminatedDealerSeat = dealer && dealer.status !== 'active' ? 1 : 0;
+      return Math.max(10, activeCount + extraEliminatedDealerSeat);
+    },
+
+    _getNextAvailableSeat: function (excludePlayerId) {
+      const used = {};
+      const cfg = this.state.config;
+      const maxSeat = this.getTableSeatCount(true);
+      const dealer = this.getDealerPlayer();
+      if (dealer && dealer.id !== excludePlayerId) {
+        const dSeat = clampInt(cfg.dealerSeat, 1, maxSeat, 5);
+        used[dSeat] = true;
+      }
+      this.state.players.forEach(function (p) {
+        if (p.id !== excludePlayerId && p.status === 'active' && p.seat > 0) {
+          used[p.seat] = true;
+        }
+      });
+      let s = 1;
+      while (used[s]) s++;
+      return s;
+    },
+
+    _sortPlayersBySeat: function () {
+      const active = this.state.players
+        .filter(function (p) {
+          return p.status === 'active';
+        })
+        .sort(function (a, b) {
+          return (a.seat || 9999) - (b.seat || 9999);
+        });
+      const eliminated = this.state.players.filter(function (p) {
+        return p.status !== 'active';
+      });
+      this.state.players = active.concat(eliminated);
+    },
+
+    _assignShuffledTableSeats: function (targetPlayers) {
+      const cfg = this.state.config;
+      const dealer = this.getDealerPlayer();
+      const dealerInTarget = !!(
+        dealer &&
+        targetPlayers.some(function (p) {
+          return p.id === dealer.id;
+        })
+      );
+      const seatedCount = targetPlayers.length + (dealer && !dealerInTarget ? 1 : 0);
+      const tableSize = Math.max(10, seatedCount);
+      const dealerSeat = clampInt(cfg.dealerSeat, 1, tableSize, 5);
+      cfg.dealerSeat = dealerSeat;
+
+      const availableSeats = [];
+      for (let s = 1; s <= tableSize; s++) {
+        if (dealer && s === dealerSeat) continue;
+        availableSeats.push(s);
+      }
+
+      // Fisher-Yates shuffle of available table spaces (1..10, or 1..X if >10 seated)
+      for (let i = availableSeats.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = availableSeats[i];
+        availableSeats[i] = availableSeats[j];
+        availableSeats[j] = tmp;
+      }
+
+      if (dealer) {
+        dealer.seat = dealerSeat;
+      }
+
+      const others = targetPlayers.filter(function (p) {
+        return !dealer || p.id !== dealer.id;
+      });
+      others.forEach(function (p, idx) {
+        p.seat = availableSeats[idx];
+      });
+
+      targetPlayers.sort(function (a, b) {
+        return (a.seat || 9999) - (b.seat || 9999);
+      });
+    },
+
+    setDealer: function (playerId, seatNumber, options) {
+      const opts = options || {};
+      const cfg = this.state.config;
+      const maxSeat = Math.max(
+        this.getTableSeatCount(false),
+        this.getTableSeatCount(true)
+      );
+
+      if (!playerId) {
+        if (opts.pushUndo && cfg.dealerPlayerId) {
+          this._pushUndoSnapshot('Clear fixed dealer');
+        }
+        cfg.dealerPlayerId = null;
+        if (seatNumber !== undefined && seatNumber !== null) {
+          cfg.dealerSeat = clampInt(seatNumber, 1, maxSeat, clampInt(cfg.dealerSeat, 1, maxSeat, 5));
+        }
+        this.save();
+        this.emit('players');
+        return true;
+      }
+
+      const player = this.state.players.find(function (p) {
+        return p.id === playerId;
+      });
+      if (!player) {
+        cfg.dealerPlayerId = null;
+        this.save();
+        this.emit('players');
+        return false;
+      }
+
+      const clampedSeat = clampInt(
+        seatNumber,
+        1,
+        Math.max(
+          10,
+          this.state.players.filter(function (p) {
+            return p.status === 'active';
+          }).length + (player.status !== 'active' ? 1 : 0)
+        ),
+        clampInt(cfg.dealerSeat, 1, maxSeat, 5)
+      );
+
+      if (opts.pushUndo) {
+        this._pushUndoSnapshot('Dealer: ' + player.name + ' (Seat ' + clampedSeat + ')');
+      }
+
+      cfg.dealerPlayerId = player.id;
+      cfg.dealerSeat = clampedSeat;
+
+      const prevSeat = player.seat;
+      const occupant = this.state.players.find(function (p) {
+        return p.id !== player.id && p.status === 'active' && p.seat === clampedSeat;
+      });
+      player.seat = clampedSeat;
+      if (occupant) {
+        if (player.status === 'active' && prevSeat && prevSeat !== clampedSeat) {
+          occupant.seat = prevSeat;
+        } else {
+          occupant.seat = this._getNextAvailableSeat(occupant.id);
+        }
+      }
+
+      this._sortPlayersBySeat();
+      this.save();
+      this.emit('players');
+      return true;
+    },
+
     addPlayer: function (name, isLateEntry) {
-      const clean = String(name || '').trim();
+      const clean = Defaults.sanitizeText(name, Defaults.TEXT_LIMITS.playerName, 'name');
       if (!clean) return null;
+      if (this.hasPlayerName(clean)) return null;
       if (isLateEntry) {
         this._pushUndoSnapshot('Add player ' + clean);
       }
-      const nextSeat = this.state.players.length + 1;
+      const nextSeat = this._getNextAvailableSeat(null);
       const player = createPlayer(clean, nextSeat);
       this.state.players.push(player);
+      this._sortPlayersBySeat();
       if (isLateEntry) {
         this.state.events.push({
           id: Defaults.uid('evt'),
@@ -259,27 +581,67 @@
     },
 
     removePlayerSetup: function (playerId) {
+      const cfg = this.state.config;
+      if (cfg.dealerPlayerId === playerId) {
+        cfg.dealerPlayerId = null;
+      }
       this.state.players = this.state.players.filter(function (p) {
         return p.id !== playerId;
       });
-      this.state.players.forEach(function (p, idx) {
-        p.seat = idx + 1;
+      const maxSeat = this.getTableSeatCount(false);
+      const dealerSeat = cfg.dealerPlayerId
+        ? clampInt(cfg.dealerSeat, 1, maxSeat, 5)
+        : null;
+      if (dealerSeat !== null) {
+        cfg.dealerSeat = dealerSeat;
+      }
+      let nextSeat = 1;
+      this.state.players.forEach(function (p) {
+        if (cfg.dealerPlayerId && p.id === cfg.dealerPlayerId) {
+          p.seat = dealerSeat;
+          return;
+        }
+        if (dealerSeat !== null && nextSeat === dealerSeat) {
+          nextSeat++;
+        }
+        p.seat = nextSeat;
+        nextSeat++;
       });
+      this._sortPlayersBySeat();
       this.emit('players');
     },
 
     shuffleSeats: function () {
-      const arr = this.state.players;
-      for (let i = arr.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const tmp = arr[i];
-        arr[i] = arr[j];
-        arr[j] = tmp;
-      }
-      arr.forEach(function (p, idx) {
-        p.seat = idx + 1;
-      });
+      const arr = this.state.players.slice();
+      if (arr.length === 0) return;
+      this._assignShuffledTableSeats(arr);
+      this.state.players = arr;
       this.emit('players');
+    },
+
+    shuffleActiveSeats: function () {
+      const active = this.state.players.filter(function (p) {
+        return p.status === 'active';
+      });
+      if (active.length < 2) return false;
+
+      const eliminated = this.state.players.filter(function (p) {
+        return p.status !== 'active';
+      });
+
+      this._pushUndoSnapshot('Shuffle players');
+
+      this._assignShuffledTableSeats(active);
+
+      this.state.players = active.concat(eliminated);
+      this.state.events.push({
+        id: Defaults.uid('evt'),
+        type: 'shuffle_seats',
+        at: Date.now(),
+      });
+      this.save();
+      this.emit('players');
+      return true;
     },
 
     recordKnockout: function (victimId, killerId, immediateRebuy) {
@@ -299,7 +661,7 @@
         : victim.name + ' eliminated';
       this._pushUndoSnapshot(label);
 
-      if (killer && killer.id !== victim.id) {
+      if (isBountyEnabled(this.state.config) && killer && killer.id !== victim.id) {
         killer.bountiesWon += 1;
         victim.bountiesPaid += 1;
       }
@@ -333,6 +695,35 @@
       return true;
     },
 
+    markPlayerOut: function (playerId) {
+      const player = this.state.players.find(function (p) {
+        return p.id === playerId;
+      });
+      if (!player || player.status !== 'active') return false;
+
+      this._pushUndoSnapshot(player.name + ' out');
+
+      const activeCount = this.state.players.filter(function (p) {
+        return p.status === 'active';
+      }).length;
+      player.status = 'eliminated';
+      player.finishRank = activeCount;
+      player.knockedOutBy = null;
+      player.eliminatedAt = Date.now();
+
+      this.state.events.push({
+        id: Defaults.uid('evt'),
+        type: 'player_out',
+        playerId: player.id,
+        playerName: player.name,
+        at: Date.now(),
+      });
+
+      this.save();
+      this.emit('players');
+      return true;
+    },
+
     recordRebuy: function (playerId) {
       const player = this.state.players.find(function (p) {
         return p.id === playerId;
@@ -347,6 +738,23 @@
         player.finishRank = null;
         player.eliminatedAt = null;
         player.knockedOutBy = null;
+        const cfg = this.state.config;
+        const maxSeat = this.getTableSeatCount(true);
+        const dealer = this.getDealerPlayer();
+        const dealerSeat = dealer ? clampInt(cfg.dealerSeat, 1, maxSeat, 5) : null;
+        const desiredSeat =
+          cfg.dealerPlayerId === player.id ? dealerSeat : player.seat;
+        const seatTaken =
+          (dealer && dealer.id !== player.id && desiredSeat === dealerSeat) ||
+          this.state.players.some(function (other) {
+            return other.id !== player.id && other.status === 'active' && other.seat === desiredSeat;
+          });
+        if (!desiredSeat || seatTaken) {
+          player.seat = this._getNextAvailableSeat(player.id);
+        } else {
+          player.seat = desiredSeat;
+        }
+        this._sortPlayersBySeat();
       }
 
       player.rebuys += 1;
@@ -368,6 +776,12 @@
       const snap = this.state.undoStack.pop();
       this.state.players = snap.players;
       this.state.events = snap.events;
+      if (Object.prototype.hasOwnProperty.call(snap, 'dealerPlayerId')) {
+        this.state.config.dealerPlayerId = snap.dealerPlayerId;
+      }
+      if (typeof snap.dealerSeat === 'number') {
+        this.state.config.dealerSeat = snap.dealerSeat;
+      }
       this.save();
       this.emit('players');
       return snap.label;
@@ -545,15 +959,17 @@
       const avgStackBB = currentBB > 0 ? avgStack / currentBB : 0;
 
       const buyIn = Math.max(0, Number(cfg.buyIn) || 0);
-      const bountyVal = Math.max(0, Number(cfg.bountyValue) || 0);
+      const bountyVal = getEffectiveBountyValue(cfg);
 
       const totalRebuyAmount = players.reduce(function (sum, p) {
         return sum + getPlayerRebuyTotal(p.rebuys || 0, cfg);
       }, 0);
       const mainPrizePool = totalPlayers * buyIn + totalRebuyAmount;
-      const totalBountiesClaimed = players.reduce(function (sum, p) {
-        return sum + (p.bountiesWon || 0);
-      }, 0);
+      const totalBountiesClaimed = isBountyEnabled(cfg)
+        ? players.reduce(function (sum, p) {
+            return sum + (p.bountiesWon || 0);
+          }, 0)
+        : 0;
       const bountyPool = totalBountiesClaimed * bountyVal;
 
       return {
@@ -577,10 +993,13 @@
     Store: Store,
     deepClone: deepClone,
     normalizeTimeline: normalizeTimeline,
+    validateImportedSchedule: validateImportedSchedule,
     createEmptyState: createEmptyState,
     createPlayer: createPlayer,
     getItemDurationMs: getItemDurationMs,
     getNextRebuyCost: getNextRebuyCost,
     getPlayerRebuyTotal: getPlayerRebuyTotal,
+    isBountyEnabled: isBountyEnabled,
+    getEffectiveBountyValue: getEffectiveBountyValue,
   };
 })(window);

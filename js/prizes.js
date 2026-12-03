@@ -401,7 +401,7 @@
   function buildSettlement(state, winnerIds, prizeAmounts) {
     const cfg = state.config;
     const buyIn = Math.max(0, Number(cfg.buyIn) || 0);
-    const bountyVal = Math.max(0, Number(cfg.bountyValue) || 0);
+    const bountyVal = Blindson.State.getEffectiveBountyValue(cfg);
 
     // Determine ordered standings: chosen winners first, then remaining players
     const ordered = [];

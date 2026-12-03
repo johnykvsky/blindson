@@ -1,6 +1,6 @@
-# ♠ Blindson (`v0.0.3`)
+# ♠ Blindson (`v0.0.4`)
 
-**Blindson** is a zero-dependency, offline-first poker blinds clock and home tournament manager built with plain HTML, CSS, and JavaScript. Open `index.html` directly in any modern browser—no build step, server, or internet connection required. The current app version (`v0.0.3`) is displayed in the Home screen footer.
+**Blindson** is a zero-dependency, offline-first poker blinds clock and home tournament manager built with plain HTML, CSS, and JavaScript. Open `index.html` directly in any modern browser—no build step, server, or internet connection required. The current app version (`v0.0.4`) is displayed in the Home screen footer.
 
 ---
 
@@ -39,7 +39,7 @@ No external MP3/WAV files required—all sounds are synthesized in-browser with 
 ### Live Tournament & Player Management
 - **Real-Time Stats** — Active/total players, total rebuys, average stack (in chips and Big Blinds), total chips in play, main prize pool, and bounty pool/KOs.
 - **Fast Roster Entry** — Add players one by one or paste a comma-, semicolon-, or newline-separated list; randomize seating with **Shuffle Seats**; add late entries mid-game.
-- **Knockouts, Rebuys & Bounties** — Record eliminations with an eliminator selector (crediting KO bounties when configured), support **immediate rebuy** on knockout (awarding the bounty while keeping the player active), add standalone rebuys (fixed or **Progressive** where each player's 1st, 2nd, 3rd… rebuy escalates by the base rebuy cost), or re-enter eliminated players.
+- **Knockouts, Out & Rebuys** — Toggle **Enable Bounty** on/off alongside **Enable Ante** in Tournament Setup. When bounties are enabled, active players show a **KO** button to record eliminations with an eliminator selector (crediting KO bounties) and optional **immediate rebuy**; when bounties are disabled, **KO** is hidden and players can be marked **Out** directly (with Undo and Re-enter support). Supports standalone rebuys (fixed or **Progressive** where each player's 1st, 2nd, 3rd… rebuy escalates by the base rebuy cost) and re-entering eliminated players.
 - **Break Stack Checkups** — On every tournament break, open **Stack Checkup** to enter and edit each player's table chip stack; subsequent breaks show previous checkups as read-only columns alongside new inputs, and **Finish / Prizes** provides a read-only **Show Stack Checkups** history modal.
 - **Undo History** — Up to 30 steps of undo for player, rebuy, late-entry, and knockout actions.
 
@@ -111,7 +111,7 @@ blindson/
 ├── css/
 │   └── styles.css      # Dark poker-table theme, responsive layout, clock states
 └── js/
-    ├── defaults.js     # App version (v0.0.3), default 10-level timeline, config factory, presets, storage keys
+    ├── defaults.js     # App version (v0.0.4), default 10-level timeline, config factory, presets, storage keys
     ├── state.js        # Central Store, timeline normalization, player/KO/stack-checkup/undo logic, metrics
     ├── audio.js        # Web Audio API synthesizer & persisted audio preferences
     ├── timer.js        # Countdown/overtime loop, level transitions, wake lock, auto-save

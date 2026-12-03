@@ -331,7 +331,9 @@
       stats.mainPrizePool
     );
 
-    const hasBounty = (Number(cfg.bountyValue) || 0) > 0;
+    const bountyEnabled = Blindson.State.isBountyEnabled(cfg);
+    const effectiveBountyVal = Blindson.State.getEffectiveBountyValue(cfg);
+    const hasBounty = effectiveBountyVal > 0;
     const bountyBox = document.getElementById('stat-bounty-box');
     bountyBox.classList.toggle('hidden', !hasBounty);
     if (hasBounty) {
@@ -384,7 +386,7 @@
         li.className = 'game-player-card';
 
         const bountyCash = hasBounty
-          ? Util.formatMoney(p.bountiesWon * (Number(cfg.bountyValue) || 0))
+          ? Util.formatMoney(p.bountiesWon * effectiveBountyVal)
           : '';
         const nextRebuyNum = (p.rebuys || 0) + 1;
         const nextRebuyCost = Blindson.State.getNextRebuyCost(p.rebuys || 0, cfg);
@@ -398,6 +400,7 @@
             ? 'Add ' + Util.ordinal(nextRebuyNum) + ' rebuy (' + Util.formatMoney(nextRebuyCost) + ')'
             : 'Add Rebuy';
 
+        const isDealer = !!cfg.dealerPlayerId && p.id === cfg.dealerPlayerId;
         li.innerHTML =
           '<div class="player-card-top">' +
           '<div class="player-name-wrap">' +
@@ -407,6 +410,7 @@
           '<span class="player-name-text">' +
           Util.escapeHtml(p.name) +
           '</span>' +
+          (isDealer ? '<span class="dealer-badge" title="Fixed Dealer">D</span>' : '') +
           '</div>' +
           '<div class="player-card-actions">' +
           '<button type="button" class="btn btn-secondary btn-xs" data-act="rebuy" title="' +
@@ -414,7 +418,9 @@
           '">' +
           Util.escapeHtml(rebuyBtnText) +
           '</button>' +
-          '<button type="button" class="btn btn-danger btn-xs" data-act="ko" title="Knock out player">KO</button>' +
+          (bountyEnabled
+            ? '<button type="button" class="btn btn-danger btn-xs" data-act="ko" title="Knock out player">KO</button>'
+            : '<button type="button" class="btn btn-out btn-xs" data-act="out" title="Mark player as out">Out</button>') +
           '</div>' +
           '</div>' +
           '<div class="player-card-badges">' +
@@ -432,9 +438,35 @@
             : '') +
           '</div>';
 
-        li.querySelector('[data-act="ko"]').addEventListener('click', function () {
-          openKnockoutModal(p.id);
-        });
+        const koBtn = li.querySelector('[data-act="ko"]');
+        if (koBtn) {
+          koBtn.addEventListener('click', function () {
+            openKnockoutModal(p.id);
+          });
+        }
+        const outBtn = li.querySelector('[data-act="out"]');
+        if (outBtn) {
+          outBtn.addEventListener('click', function () {
+            const wasDealer = Store.state.config.dealerPlayerId === p.id;
+            const dSeat = Store.state.config.dealerSeat;
+            Store.markPlayerOut(p.id);
+            Util.toast(
+              p.name +
+                ' marked out' +
+                (wasDealer ? ' • stays Dealer at Seat ' + dSeat : '')
+            );
+            const remaining = Store.state.players.filter(function (pl) {
+              return pl.status === 'active';
+            });
+            if (remaining.length === 1 && Store.state.players.length >= 2) {
+              Util.toast(
+                '🏆 ' +
+                  remaining[0].name +
+                  ' is the last player standing! Click "Finish / Prizes" to settle payouts.'
+              );
+            }
+          });
+        }
         li.querySelector('[data-act="rebuy"]').addEventListener('click', function () {
           const rebuyNum = (p.rebuys || 0) + 1;
           const cost = Blindson.State.getNextRebuyCost(p.rebuys || 0, Store.state.config);
@@ -482,6 +514,7 @@
             ')'
           : 'Re-enter with a rebuy';
 
+      const isElimDealer = !!cfg.dealerPlayerId && p.id === cfg.dealerPlayerId;
       const li = document.createElement('li');
       li.className = 'game-player-card eliminated';
       li.innerHTML =
@@ -493,6 +526,13 @@
         '<span class="player-name-text">' +
         Util.escapeHtml(p.name) +
         '</span>' +
+        (isElimDealer
+          ? '<span class="dealer-badge" title="Still fixed Dealer at Seat ' +
+            (cfg.dealerSeat || p.seat || 5) +
+            '">D · S' +
+            (cfg.dealerSeat || p.seat || 5) +
+            '</span>'
+          : '') +
         '</div>' +
         '<button type="button" class="btn btn-ghost btn-xs" data-act="reenter" title="' +
         Util.escapeHtml(reenterBtnTitle) +
@@ -582,10 +622,11 @@
       isProgressive && hasRebuyCost
         ? Util.ordinal(nextRebuyNum) + ' rebuy (' + Util.formatMoney(nextRebuyCost) + ')'
         : '+1 rebuy';
-    if ((Number(state.config.bountyValue) || 0) > 0) {
+    const effectiveBounty = Blindson.State.getEffectiveBountyValue(state.config);
+    if (effectiveBounty > 0) {
       explain.textContent =
         'Eliminator receives the ' +
-        Util.formatMoney(state.config.bountyValue) +
+        Util.formatMoney(effectiveBounty) +
         ' bounty from this player; player stays active with ' +
         rebuyDesc +
         '.';
@@ -868,6 +909,186 @@
     Util.toast('Saved stack checkup for ' + breakLabel);
   }
 
+  function populateDealerSelects(dealerSel, seatSel, seatLabelEl) {
+    if (!dealerSel || !seatSel) return;
+    const cfg = Store.state.config;
+    const players = Store.state.players || [];
+    const active = players.filter(function (p) {
+      return p.status === 'active';
+    });
+    const eliminated = players.filter(function (p) {
+      return p.status !== 'active';
+    });
+    const ordered = active.concat(eliminated);
+    const dealer = Store.getDealerPlayer();
+    const maxSeats = Store.getTableSeatCount(true);
+
+    dealerSel.innerHTML = '<option value="">— None (shuffle all) —</option>';
+    ordered.forEach(function (p) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.status === 'active' ? p.name : p.name + ' (Out)';
+      dealerSel.appendChild(opt);
+    });
+
+    if (seatLabelEl) {
+      seatLabelEl.textContent = 'Seat (1–' + maxSeats + ')';
+    }
+    seatSel.innerHTML = '';
+    for (let s = 1; s <= maxSeats; s++) {
+      const opt = document.createElement('option');
+      opt.value = String(s);
+      opt.textContent = 'Seat ' + s;
+      seatSel.appendChild(opt);
+    }
+
+    dealerSel.value = dealer ? dealer.id : '';
+    const dSeat = cfg.dealerSeat >= 1 && cfg.dealerSeat <= maxSeats ? cfg.dealerSeat : 5;
+    seatSel.value = String(dSeat);
+    seatSel.disabled = !dealer;
+  }
+
+  function openChangeDealerModal() {
+    const players = Store.state.players || [];
+    if (players.length === 0) {
+      Util.toast('Add players first to assign a dealer.');
+      return;
+    }
+    const dealerSel = document.getElementById('select-live-dealer');
+    const seatSel = document.getElementById('select-live-dealer-seat');
+    const seatLbl = document.getElementById('lbl-live-dealer-seat');
+    const subEl = document.getElementById('dealer-modal-subtitle');
+
+    populateDealerSelects(dealerSel, seatSel, seatLbl);
+
+    const dealer = Store.getDealerPlayer();
+    if (subEl) {
+      if (dealer) {
+        subEl.textContent =
+          'Currently: ' +
+          dealer.name +
+          (dealer.status !== 'active' ? ' (Out)' : '') +
+          ' at Seat ' +
+          (Store.state.config.dealerSeat || dealer.seat || 5);
+      } else {
+        subEl.textContent = 'No fixed dealer currently assigned';
+      }
+    }
+
+    Util.openModal('modal-dealer');
+  }
+
+  function renderShufflePlayersList(animate) {
+    const listEl = document.getElementById('shuffle-players-list');
+    const subEl = document.getElementById('shuffle-players-subtitle');
+    const shuffleBtn = document.getElementById('btn-do-shuffle-players');
+    const dealerSel = document.getElementById('select-modal-dealer');
+    const seatSel = document.getElementById('select-modal-dealer-seat');
+    const seatLabel = document.getElementById('lbl-modal-dealer-seat');
+    if (!listEl) return;
+
+    const cfg = Store.state.config;
+    const activePlayers = (Store.state.players || []).filter(function (p) {
+      return p.status === 'active';
+    });
+    const dealer = Store.getDealerPlayer();
+    const maxSeats = Store.getTableSeatCount(true);
+    const dealerSeat =
+      dealer && cfg.dealerSeat >= 1 && cfg.dealerSeat <= maxSeats ? cfg.dealerSeat : 5;
+
+    populateDealerSelects(dealerSel, seatSel, seatLabel);
+
+    if (subEl) {
+      if (activePlayers.length < 2) {
+        subEl.textContent = 'At least 2 active players are needed to shuffle seats';
+      } else if (dealer) {
+        subEl.textContent =
+          activePlayers.length +
+          ' active players • ' +
+          dealer.name +
+          (dealer.status !== 'active' ? ' (Out)' : '') +
+          ' locked at Seat ' +
+          dealerSeat;
+      } else {
+        subEl.textContent =
+          activePlayers.length + ' active players • table seats 1–' + maxSeats;
+      }
+    }
+    if (shuffleBtn) {
+      shuffleBtn.disabled = activePlayers.length < 2;
+    }
+
+    listEl.classList.remove('is-shuffled');
+    listEl.innerHTML = '';
+
+    if (activePlayers.length === 0 && !dealer) {
+      listEl.innerHTML =
+        '<li class="muted small" style="padding:8px 4px;">No active players to shuffle.</li>';
+      return;
+    }
+
+    const bySeat = {};
+    let maxSeat = maxSeats;
+    activePlayers.forEach(function (p) {
+      if (p.seat > 0) {
+        bySeat[p.seat] = p;
+        if (p.seat > maxSeat) maxSeat = p.seat;
+      }
+    });
+    if (dealer && dealer.status !== 'active') {
+      bySeat[dealerSeat] = dealer;
+      if (dealerSeat > maxSeat) maxSeat = dealerSeat;
+    }
+
+    for (let seatNum = 1; seatNum <= maxSeat; seatNum++) {
+      const p = bySeat[seatNum] || null;
+      const isDealer = !!(p && dealer && p.id === dealer.id);
+      const isElim = !!(p && p.status !== 'active');
+      const li = document.createElement('li');
+      li.className = 'player-setup-item';
+      if (isDealer) {
+        li.classList.add('shuffle-seat-dealer');
+      } else if (!p) {
+        li.classList.add('shuffle-seat-empty');
+      }
+
+      if (p) {
+        li.innerHTML =
+          '<div><span class="seat-pill">Seat ' +
+          seatNum +
+          '</span><strong>' +
+          Util.escapeHtml(p.name) +
+          '</strong>' +
+          (isDealer ? '<span class="dealer-badge">Dealer</span>' : '') +
+          (isElim ? ' <span class="mini-tag">Out</span>' : '') +
+          '</div>';
+      } else {
+        li.innerHTML =
+          '<div><span class="seat-pill">Seat ' +
+          seatNum +
+          '</span><span class="muted small">Empty</span></div>';
+      }
+      listEl.appendChild(li);
+    }
+
+    if (animate) {
+      void listEl.offsetWidth;
+      listEl.classList.add('is-shuffled');
+    }
+  }
+
+  function openShufflePlayersModal() {
+    const activePlayers = (Store.state.players || []).filter(function (p) {
+      return p.status === 'active';
+    });
+    if (activePlayers.length === 0) {
+      Util.toast('Add players first to shuffle seats.');
+      return;
+    }
+    renderShufflePlayersList(false);
+    Util.openModal('modal-shuffle-players');
+  }
+
   function initGameUI() {
     // Click anywhere on clock stage to pause / resume
     const stage = document.getElementById('clock-stage');
@@ -887,6 +1108,69 @@
     document
       .getElementById('btn-save-stack-checkup')
       .addEventListener('click', saveStackCheckupFromModal);
+    document
+      .getElementById('btn-shuffle-players')
+      .addEventListener('click', openShufflePlayersModal);
+    const modalDealerSel = document.getElementById('select-modal-dealer');
+    const modalDealerSeatSel = document.getElementById('select-modal-dealer-seat');
+    if (modalDealerSel && modalDealerSeatSel) {
+      modalDealerSel.addEventListener('change', function () {
+        const seatNum = parseInt(modalDealerSeatSel.value, 10) || 5;
+        Store.setDealer(modalDealerSel.value || null, seatNum, { pushUndo: true });
+        renderShufflePlayersList(false);
+      });
+      modalDealerSeatSel.addEventListener('change', function () {
+        const seatNum = parseInt(modalDealerSeatSel.value, 10) || 5;
+        if (Store.state.config.dealerPlayerId) {
+          Store.setDealer(Store.state.config.dealerPlayerId, seatNum, { pushUndo: true });
+        } else {
+          Store.state.config.dealerSeat = seatNum;
+          Store.save();
+        }
+        renderShufflePlayersList(false);
+      });
+    }
+
+    // Mid-game Change Dealer modal
+    const changeDealerBtn = document.getElementById('btn-change-dealer');
+    if (changeDealerBtn) {
+      changeDealerBtn.addEventListener('click', openChangeDealerModal);
+    }
+    const liveDealerSel = document.getElementById('select-live-dealer');
+    const liveDealerSeatSel = document.getElementById('select-live-dealer-seat');
+    if (liveDealerSel && liveDealerSeatSel) {
+      liveDealerSel.addEventListener('change', function () {
+        liveDealerSeatSel.disabled = !liveDealerSel.value;
+      });
+    }
+    const confirmDealerBtn = document.getElementById('btn-confirm-dealer');
+    if (confirmDealerBtn) {
+      confirmDealerBtn.addEventListener('click', function () {
+        const dealerId = liveDealerSel ? liveDealerSel.value || null : null;
+        const seatNum = liveDealerSeatSel ? parseInt(liveDealerSeatSel.value, 10) || 5 : 5;
+        Store.setDealer(dealerId, seatNum, { pushUndo: true });
+        Util.closeModal('modal-dealer');
+        const dealer = Store.getDealerPlayer();
+        if (dealer) {
+          Util.toast(
+            dealer.name + ' set as Dealer at Seat ' + Store.state.config.dealerSeat
+          );
+        } else {
+          Util.toast('Cleared fixed dealer');
+        }
+      });
+    }
+
+    document
+      .getElementById('btn-do-shuffle-players')
+      .addEventListener('click', function () {
+        if (!Store.shuffleActiveSeats()) {
+          Util.toast('Need at least 2 active players to shuffle');
+          return;
+        }
+        renderShufflePlayersList(true);
+        Util.toast('Random seat draw complete!');
+      });
 
     document.getElementById('btn-toggle-pause').addEventListener('click', function () {
       Timer.togglePause();
@@ -964,15 +1248,17 @@
           victim.name +
             ' rebought immediately' +
             rebuyInfo +
-            (killer && (Number(Store.state.config.bountyValue) || 0) > 0
+            (killer && Blindson.State.getEffectiveBountyValue(Store.state.config) > 0
               ? ' • Bounty to ' + killer.name
               : '')
         );
       } else {
+        const wasDealer = victim && Store.state.config.dealerPlayerId === victim.id;
         Util.toast(
           victim.name +
             ' eliminated' +
-            (killer ? ' by ' + killer.name : '')
+            (killer ? ' by ' + killer.name : '') +
+            (wasDealer ? ' • stays Dealer at Seat ' + Store.state.config.dealerSeat : '')
         );
         const remaining = Store.state.players.filter(function (p) {
           return p.status === 'active';
@@ -989,24 +1275,49 @@
     });
 
     // Late player modal
+    const latePlayerInp = document.getElementById('input-late-player-name');
     document.getElementById('btn-late-player').addEventListener('click', function () {
-      const inp = document.getElementById('input-late-player-name');
-      inp.value = '';
+      latePlayerInp.value = '';
+      Util.clearNumericError(latePlayerInp);
       Util.openModal('modal-late-player');
-      setTimeout(function () { inp.focus(); }, 50);
+      setTimeout(function () { latePlayerInp.focus(); }, 50);
     });
 
     function submitLatePlayer() {
-      const inp = document.getElementById('input-late-player-name');
-      const name = (inp.value || '').trim();
-      if (!name) return;
-      Store.addPlayer(name, true);
+      const name = Blindson.Defaults.sanitizeText(
+        latePlayerInp.value,
+        Blindson.Defaults.TEXT_LIMITS.playerName,
+        'name'
+      );
+      if (!name) {
+        latePlayerInp.value = '';
+        return;
+      }
+      latePlayerInp.value = name;
+      if (Store.hasPlayerName(name)) {
+        Util.showNumericError(latePlayerInp, '⚠ Already added');
+        Util.toast('Player "' + name + '" is already in the tournament.');
+        latePlayerInp.focus();
+        if (typeof latePlayerInp.select === 'function') latePlayerInp.select();
+        return;
+      }
+      const added = Store.addPlayer(name, true);
+      if (!added) return;
+      Util.clearNumericError(latePlayerInp);
       Util.closeModal('modal-late-player');
-      Util.toast('Added late entry: ' + name);
+      Util.toast('Added late entry: ' + added.name);
     }
 
     document.getElementById('btn-confirm-late-player').addEventListener('click', submitLatePlayer);
-    document.getElementById('input-late-player-name').addEventListener('keydown', function (e) {
+    latePlayerInp.addEventListener('input', function (e) {
+      if (e && e.isComposing) return;
+      const cleaned = Blindson.Defaults.stripUnsafeChars(latePlayerInp.value, 'name');
+      if (cleaned !== latePlayerInp.value) {
+        latePlayerInp.value = cleaned;
+      }
+      Util.clearNumericError(latePlayerInp);
+    });
+    latePlayerInp.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
         e.preventDefault();
         submitLatePlayer();

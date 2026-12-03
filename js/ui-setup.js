@@ -331,12 +331,16 @@
           '<td class="cell-break-info" data-label="Break Details" colspan="' +
           (anteEnabled ? 3 : 2) +
           '"><div class="break-inputs-wrap">' +
-          '<input type="text" class="input input-sm break-label-input" data-field="label" value="' +
+          '<input type="text" class="input input-sm break-label-input" data-field="label" maxlength="' +
+          Defaults.TEXT_LIMITS.breakLabel +
+          '" value="' +
           escapeHtml(item.label) +
           '" placeholder="Break label" />' +
-          '<input type="text" class="input input-sm break-note-input" data-field="note" value="' +
+          '<input type="text" class="input input-sm break-note-input" data-field="note" maxlength="' +
+          Defaults.TEXT_LIMITS.breakNote +
+          '" value="' +
           escapeHtml(item.note || '') +
-          '" placeholder="Optional note (e.g. Color up 5s)" />' +
+          '" placeholder="Optional break text" />' +
           '</div></td>' +
           '<td class="cell-duration" data-label="Duration (min)"><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="input input-sm input-num" data-field="durationMin" value="' +
           item.durationMin +
@@ -357,6 +361,14 @@
         const field = inp.getAttribute('data-field');
         if (field === 'sb' || field === 'bb' || field === 'ante' || field === 'durationMin') {
           attachNumericGuard(inp);
+        } else if (field === 'label' || field === 'note') {
+          inp.addEventListener('input', function (e) {
+            if (e && e.isComposing) return;
+            const cleaned = Defaults.stripUnsafeChars(inp.value, 'text');
+            if (cleaned !== inp.value) {
+              inp.value = cleaned;
+            }
+          });
         }
         inp.addEventListener('change', function () {
           if (field === 'unlimited') {
@@ -367,8 +379,13 @@
             if (opts.onChange) opts.onChange(true);
             return;
           }
-          if (field === 'label' || field === 'note') {
-            item[field] = inp.value;
+          if (field === 'label') {
+            const cleanLabel = Defaults.sanitizeText(inp.value, Defaults.TEXT_LIMITS.breakLabel, 'text');
+            item.label = cleanLabel || 'Break ' + (item.breakNumber || 1);
+            inp.value = item.label;
+          } else if (field === 'note') {
+            item.note = Defaults.sanitizeText(inp.value, Defaults.TEXT_LIMITS.breakNote, 'text');
+            inp.value = item.note;
           } else {
             const minVal = field === 'durationMin' ? 1 : 0;
             const parsed = parseInt(inp.value, 10);
@@ -397,15 +414,18 @@
             timeline.splice(idx, 1);
             if (opts.onChange) opts.onChange(true);
           } else if (act === 'insert-break') {
-            const breakCount = timeline.filter(function (x) {
+            const existingBreaks = timeline.filter(function (x) {
               return x.type === 'break';
-            }).length;
+            });
+            const usedNotes = existingBreaks.map(function (b) {
+              return b.note || '';
+            });
             timeline.splice(idx + 1, 0, {
               id: Defaults.uid('brk'),
               type: 'break',
-              label: 'Break ' + (breakCount + 1),
+              label: 'Break ' + (existingBreaks.length + 1),
               durationMin: 10,
-              note: '',
+              note: Defaults.getRandomBreakNote(usedNotes),
             });
             if (opts.onChange) opts.onChange(true);
           }
@@ -458,12 +478,55 @@
     if (delBtn) delBtn.classList.toggle('hidden', !chosen || chosen.builtIn);
   }
 
+  function renderSetupDealerControls() {
+    const row = document.getElementById('setup-dealer-row');
+    const dealerSel = document.getElementById('select-setup-dealer');
+    const seatSel = document.getElementById('select-setup-dealer-seat');
+    if (!row || !dealerSel || !seatSel) return;
+
+    const players = Store.state.players || [];
+    const cfg = Store.state.config;
+    const maxSeats = Store.getTableSeatCount(false);
+    row.classList.toggle('hidden', players.length === 0);
+
+    dealerSel.innerHTML = '<option value="">— None (shuffle all) —</option>';
+    players.forEach(function (p) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.name;
+      dealerSel.appendChild(opt);
+    });
+
+    const seatLabel = document.getElementById('lbl-setup-dealer-seat');
+    if (seatLabel) seatLabel.textContent = 'Seat (1–' + maxSeats + ')';
+    seatSel.innerHTML = '';
+    for (let s = 1; s <= maxSeats; s++) {
+      const opt = document.createElement('option');
+      opt.value = String(s);
+      opt.textContent = 'Seat ' + s;
+      seatSel.appendChild(opt);
+    }
+
+    const hasDealer =
+      !!cfg.dealerPlayerId &&
+      players.some(function (p) {
+        return p.id === cfg.dealerPlayerId;
+      });
+    dealerSel.value = hasDealer ? cfg.dealerPlayerId : '';
+    const clampedSeat =
+      cfg.dealerSeat >= 1 && cfg.dealerSeat <= maxSeats ? cfg.dealerSeat : 5;
+    seatSel.value = String(clampedSeat);
+    seatSel.disabled = !hasDealer;
+  }
+
   function renderSetupPlayers() {
     const list = document.getElementById('setup-player-list');
     const countEl = document.getElementById('setup-player-count');
     const players = Store.state.players;
+    const dealerId = Store.state.config.dealerPlayerId;
 
     if (countEl) countEl.textContent = String(players.length);
+    renderSetupDealerControls();
     if (!list) return;
 
     list.innerHTML = '';
@@ -474,6 +537,7 @@
     }
 
     players.forEach(function (p) {
+      const isDealer = !!dealerId && p.id === dealerId;
       const li = document.createElement('li');
       li.className = 'player-setup-item';
       li.innerHTML =
@@ -481,7 +545,9 @@
         (p.seat || '?') +
         '</span><strong>' +
         escapeHtml(p.name) +
-        '</strong></div>' +
+        '</strong>' +
+        (isDealer ? '<span class="dealer-badge">Dealer</span>' : '') +
+        '</div>' +
         '<button type="button" class="btn btn-ghost btn-xs" title="Remove player">✕</button>';
       li.querySelector('button').addEventListener('click', function () {
         Store.removePlayerSetup(p.id);
@@ -530,11 +596,20 @@
 
     document.getElementById('setup-layout').classList.toggle('quick-mode', isQuick);
     document.getElementById('setup-tournament-col').classList.toggle('hidden', isQuick);
+    const toggleGroup = document.getElementById('schedule-toggle-group');
+    if (toggleGroup) toggleGroup.classList.toggle('hidden', isQuick);
     document.getElementById('lbl-ante-toggle').classList.toggle('hidden', isQuick);
+    document.getElementById('lbl-bounty-toggle').classList.toggle('hidden', isQuick);
 
     const showAnte = !isQuick && !!cfg.anteEnabled;
+    const showBounty = !isQuick && !!cfg.bountyEnabled;
     document.getElementById('chk-ante-enabled').checked = showAnte;
-    document.getElementById('chk-warn-blinds').checked = !!cfg.warnBeforeBlindsUp;
+    document.getElementById('chk-bounty-enabled').checked = showBounty;
+
+    const bountyField = document.getElementById('field-bounty-value');
+    const startStackField = document.getElementById('field-starting-stack');
+    if (bountyField) bountyField.classList.toggle('hidden', !showBounty);
+    if (startStackField) startStackField.classList.toggle('full', !showBounty);
 
     // Tournament fields
     document.getElementById('input-game-name').value = cfg.name || '';
@@ -569,20 +644,66 @@
 
   function addPlayersFromInput() {
     const inp = document.getElementById('input-new-player');
-    const raw = (inp.value || '').trim();
-    if (!raw) return;
+    const raw = Defaults.stripUnsafeChars(inp.value || '', 'name_list').trim();
+    if (!raw) {
+      inp.value = '';
+      return;
+    }
 
     const names = raw
       .split(/[,\n;]+/)
-      .map(function (s) { return s.trim(); })
+      .map(function (s) {
+        return Defaults.sanitizeText(s, Defaults.TEXT_LIMITS.playerName, 'name');
+      })
       .filter(Boolean);
 
+    if (names.length === 0) {
+      inp.value = '';
+      return;
+    }
+
+    let addedCount = 0;
+    const duplicates = [];
+    const seenDupKeys = {};
+
     names.forEach(function (name) {
-      Store.addPlayer(name, false);
+      if (Store.hasPlayerName(name)) {
+        const key = name.toLowerCase();
+        if (!seenDupKeys[key]) {
+          seenDupKeys[key] = true;
+          duplicates.push(name);
+        }
+        return;
+      }
+      if (Store.addPlayer(name, false)) {
+        addedCount++;
+      }
     });
-    inp.value = '';
+
+    if (addedCount > 0) {
+      inp.value = '';
+      clearNumericError(inp);
+      renderSetupPlayers();
+    }
+
+    if (duplicates.length > 0) {
+      if (addedCount === 0) {
+        showNumericError(inp, '⚠ Already added');
+        toast(
+          duplicates.length === 1
+            ? 'Player "' + duplicates[0] + '" is already added.'
+            : 'Already added: ' + duplicates.join(', ')
+        );
+        inp.focus();
+        if (typeof inp.select === 'function') inp.select();
+      } else {
+        toast('Skipped duplicate ' + (duplicates.length === 1 ? 'player' : 'players') + ': ' + duplicates.join(', '));
+        inp.focus();
+      }
+      return;
+    }
+
     inp.focus();
-    renderSetupPlayers();
   }
 
   function initSetupUI() {
@@ -590,6 +711,7 @@
     document.getElementById('btn-switch-quick').addEventListener('click', function () {
       Store.state.config.mode = 'quick';
       Store.state.config.anteEnabled = false;
+      Store.state.config.bountyEnabled = false;
       renderSetupView();
     });
 
@@ -604,8 +726,9 @@
       renderSetupView();
     });
 
-    document.getElementById('chk-warn-blinds').addEventListener('change', function (e) {
-      Store.state.config.warnBeforeBlindsUp = e.target.checked;
+    document.getElementById('chk-bounty-enabled').addEventListener('change', function (e) {
+      Store.state.config.bountyEnabled = e.target.checked;
+      renderSetupView();
     });
 
     // Add Level
@@ -642,15 +765,16 @@
     // Add Break
     document.getElementById('btn-add-break').addEventListener('click', function () {
       const tl = Store.state.config.timeline;
-      const breakCount = tl.filter(function (x) { return x.type === 'break'; }).length;
+      const existingBreaks = tl.filter(function (x) { return x.type === 'break'; });
+      const usedNotes = existingBreaks.map(function (b) { return b.note || ''; });
       // Insert right before the last level if there's more than 1 item, else at end
       const insertIdx = Math.max(0, tl.length - 1);
       tl.splice(insertIdx, 0, {
         id: Defaults.uid('brk'),
         type: 'break',
-        label: 'Break ' + (breakCount + 1),
+        label: 'Break ' + (existingBreaks.length + 1),
         durationMin: 10,
-        note: '',
+        note: Defaults.getRandomBreakNote(usedNotes),
       });
       Store.state.config.timeline = Blindson.State.normalizeTimeline(tl);
       renderSetupView();
@@ -678,10 +802,17 @@
 
     function submitSavePreset() {
       const inp = document.getElementById('input-preset-name');
-      const name = (inp ? inp.value : '').trim();
+      const name = Defaults.sanitizeText(
+        inp ? inp.value : '',
+        Defaults.TEXT_LIMITS.tournamentName,
+        'text'
+      );
       if (!name) {
         toast('Please enter a preset name.');
-        if (inp) inp.focus();
+        if (inp) {
+          inp.value = '';
+          inp.focus();
+        }
         return;
       }
       const saved = Store.saveCustomPreset(name, Store.state.config.timeline);
@@ -707,6 +838,13 @@
     }
     const presetNameInp = document.getElementById('input-preset-name');
     if (presetNameInp) {
+      presetNameInp.addEventListener('input', function (e) {
+        if (e && e.isComposing) return;
+        const cleaned = Defaults.stripUnsafeChars(presetNameInp.value, 'text');
+        if (cleaned !== presetNameInp.value) {
+          presetNameInp.value = cleaned;
+        }
+      });
       presetNameInp.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -747,17 +885,28 @@
     document.getElementById('input-import-json').addEventListener('change', function (e) {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
+      const maxBytes = Defaults.TEXT_LIMITS.maxImportBytes || 100 * 1024;
+      if (file.size > maxBytes) {
+        toast('Import file is too large (max ' + Math.round(maxBytes / 1024) + ' KB)');
+        e.target.value = '';
+        return;
+      }
       const reader = new FileReader();
       reader.onload = function () {
         try {
-          const parsed = JSON.parse(reader.result);
-          const tl = Array.isArray(parsed) ? parsed : parsed.timeline;
-          if (!Array.isArray(tl) || tl.length === 0) {
-            throw new Error('No timeline array found');
+          if (typeof reader.result !== 'string' || reader.result.length > maxBytes) {
+            throw new Error('Import file is too large');
           }
-          Store.state.config.timeline = Blindson.State.normalizeTimeline(tl);
-          if (typeof parsed.anteEnabled === 'boolean') {
-            Store.state.config.anteEnabled = parsed.anteEnabled;
+          const parsed = JSON.parse(reader.result);
+          const validated = Blindson.State.validateImportedSchedule(parsed);
+          if (!validated.ok) {
+            toast(validated.error || 'Invalid JSON structure file');
+            e.target.value = '';
+            return;
+          }
+          Store.state.config.timeline = validated.timeline;
+          if (typeof validated.anteEnabled === 'boolean') {
+            Store.state.config.anteEnabled = validated.anteEnabled;
           }
           renderSetupView();
           toast('Imported blind structure!');
@@ -766,12 +915,34 @@
         }
         e.target.value = '';
       };
+      reader.onerror = function () {
+        toast('Could not read file');
+        e.target.value = '';
+      };
       reader.readAsText(file);
     });
 
     // Tournament config inputs
-    document.getElementById('input-game-name').addEventListener('input', function (e) {
-      Store.state.config.name = e.target.value;
+    const gameNameInp = document.getElementById('input-game-name');
+    gameNameInp.addEventListener('input', function (e) {
+      if (e && e.isComposing) return;
+      const cleaned = Defaults.stripUnsafeChars(gameNameInp.value, 'text');
+      if (cleaned !== gameNameInp.value) {
+        gameNameInp.value = cleaned;
+      }
+      Store.state.config.name = Defaults.sanitizeText(
+        cleaned,
+        Defaults.TEXT_LIMITS.tournamentName,
+        'text'
+      );
+    });
+    gameNameInp.addEventListener('blur', function () {
+      Store.state.config.name = Defaults.sanitizeText(
+        gameNameInp.value,
+        Defaults.TEXT_LIMITS.tournamentName,
+        'text'
+      );
+      gameNameInp.value = Store.state.config.name;
     });
 
     const startStackInp = document.getElementById('input-starting-stack');
@@ -830,13 +1001,41 @@
     });
 
     // Players
+    const newPlayerInp = document.getElementById('input-new-player');
     document.getElementById('btn-add-player').addEventListener('click', addPlayersFromInput);
-    document.getElementById('input-new-player').addEventListener('keydown', function (e) {
+    newPlayerInp.addEventListener('input', function (e) {
+      if (e && e.isComposing) return;
+      const cleaned = Defaults.stripUnsafeChars(newPlayerInp.value, 'name_list');
+      if (cleaned !== newPlayerInp.value) {
+        newPlayerInp.value = cleaned;
+      }
+      clearNumericError(newPlayerInp);
+    });
+    newPlayerInp.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
         e.preventDefault();
         addPlayersFromInput();
       }
     });
+
+    const setupDealerSel = document.getElementById('select-setup-dealer');
+    const setupDealerSeatSel = document.getElementById('select-setup-dealer-seat');
+    if (setupDealerSel && setupDealerSeatSel) {
+      setupDealerSel.addEventListener('change', function () {
+        const seatNum = parseInt(setupDealerSeatSel.value, 10) || 5;
+        Store.setDealer(setupDealerSel.value || null, seatNum);
+        renderSetupPlayers();
+      });
+      setupDealerSeatSel.addEventListener('change', function () {
+        const seatNum = parseInt(setupDealerSeatSel.value, 10) || 5;
+        if (Store.state.config.dealerPlayerId) {
+          Store.setDealer(Store.state.config.dealerPlayerId, seatNum);
+        } else {
+          Store.state.config.dealerSeat = seatNum;
+        }
+        renderSetupPlayers();
+      });
+    }
 
     document.getElementById('btn-shuffle-seats').addEventListener('click', function () {
       if (Store.state.players.length < 2) {

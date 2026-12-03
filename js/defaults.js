@@ -3,6 +3,110 @@
 
   const Blindson = (global.Blindson = global.Blindson || {});
 
+  const TEXT_LIMITS = {
+    playerName: 32,
+    tournamentName: 60,
+    breakLabel: 32,
+    breakNote: 80,
+    maxTimelineItems: 200,
+    maxImportBytes: 100 * 1024,
+    maxBlindValue: 1000000000,
+    maxDurationMin: 1440,
+  };
+
+  const BREAK_NOTES = [
+    'Refill drinks & practice poker face',
+    'Blame the dealer for a few minutes',
+    'Stretch legs, hide your tells',
+    'Bathroom break - no peeking at decks',
+    'Grab snacks before the river hurts again',
+    'Time to complain about bad beats',
+    'Hydrate & rethink that bluff',
+    'Shuffle snacks, rest the poker face',
+    'Cool down from that last river card',
+    'Refuel - your chips will still be here',
+  ];
+
+  const TRANSLITERATE_MAP = {
+    '\u00DF': 'ss',
+    '\u1E9E': 'SS',
+    '\u00C6': 'AE',
+    '\u00E6': 'ae',
+    '\u0152': 'OE',
+    '\u0153': 'oe',
+    '\u00D8': 'O',
+    '\u00F8': 'o',
+    '\u0141': 'L',
+    '\u0142': 'l',
+    '\u0110': 'D',
+    '\u0111': 'd',
+    '\u00D0': 'D',
+    '\u00F0': 'd',
+    '\u00DE': 'TH',
+    '\u00FE': 'th',
+    '\u2013': '-',
+    '\u2014': '-',
+    '\u2212': '-',
+    '\u2018': "'",
+    '\u2019': "'",
+    '\u201A': "'",
+    '\u2026': '...',
+    '\u00A0': ' ',
+  };
+
+  function transliterateToAscii(raw) {
+    let str = String(raw == null ? '' : raw);
+    str = str.replace(
+      /[\u00DF\u1E9E\u00C6\u00E6\u0152\u0153\u00D8\u00F8\u0141\u0142\u0110\u0111\u00D0\u00F0\u00DE\u00FE\u2013\u2014\u2212\u2018\u2019\u201A\u2026\u00A0]/g,
+      function (ch) {
+        return TRANSLITERATE_MAP[ch] || '';
+      }
+    );
+    if (typeof str.normalize === 'function') {
+      str = str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
+    return str;
+  }
+
+  /**
+   * Strict character filter after ASCII transliteration.
+   * mode:
+   * - 'name':       player names (letters, digits, space, . ' - _ # ( ))
+   * - 'name_list':  setup player paste field (same as 'name' plus , ; \n delimiters)
+   * - 'text':       tournament name, preset name, break label/note
+   */
+  function stripUnsafeChars(raw, mode) {
+    const ascii = transliterateToAscii(raw);
+    if (mode === 'name') {
+      return ascii.replace(/[^A-Za-z0-9 .'\-_#()]/g, '');
+    }
+    if (mode === 'name_list' || mode === true) {
+      return ascii.replace(/[^A-Za-z0-9 .'\-_#(),;\n]/g, '');
+    }
+    return ascii.replace(/[^A-Za-z0-9 .,'\-_&#!?:/()+]/g, '');
+  }
+
+  function sanitizeText(raw, maxLen, mode) {
+    let str = stripUnsafeChars(raw, mode || 'text').replace(/\s+/g, ' ').trim();
+    if (typeof maxLen === 'number' && maxLen > 0 && str.length > maxLen) {
+      str = str.slice(0, maxLen).trim();
+    }
+    return str;
+  }
+
+  function getRandomBreakNote(excludeNotes) {
+    const excluded = {};
+    (excludeNotes || []).forEach(function (n) {
+      const key = sanitizeText(n, TEXT_LIMITS.breakNote).toLowerCase();
+      if (key) excluded[key] = true;
+    });
+    const candidates = BREAK_NOTES.filter(function (note) {
+      return !excluded[note.toLowerCase()];
+    });
+    const pool = candidates.length > 0 ? candidates : BREAK_NOTES;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
   function uid(prefix) {
     return (
       prefix +
@@ -14,17 +118,19 @@
   }
 
   function createDefaultTimeline() {
+    const breakNote1 = getRandomBreakNote();
+    const breakNote2 = getRandomBreakNote([breakNote1]);
     return [
       { id: 'lvl-1', type: 'level', sb: 5, bb: 10, ante: 0, durationMin: 10, unlimited: false },
       { id: 'lvl-2', type: 'level', sb: 10, bb: 20, ante: 0, durationMin: 15, unlimited: false },
       { id: 'lvl-3', type: 'level', sb: 25, bb: 50, ante: 0, durationMin: 10, unlimited: false },
       { id: 'lvl-4', type: 'level', sb: 50, bb: 100, ante: 0, durationMin: 15, unlimited: false },
-      { id: 'brk-1', type: 'break', label: 'Break 1', durationMin: 10, note: 'Color up 5 chips' },
+      { id: 'brk-1', type: 'break', label: 'Break 1', durationMin: 10, note: breakNote1 },
       { id: 'lvl-5', type: 'level', sb: 100, bb: 200, ante: 25, durationMin: 10, unlimited: false },
       { id: 'lvl-6', type: 'level', sb: 150, bb: 300, ante: 25, durationMin: 15, unlimited: false },
       { id: 'lvl-7', type: 'level', sb: 200, bb: 400, ante: 50, durationMin: 10, unlimited: false },
       { id: 'lvl-8', type: 'level', sb: 250, bb: 500, ante: 50, durationMin: 15, unlimited: false },
-      { id: 'brk-2', type: 'break', label: 'Break 2', durationMin: 10, note: 'Color up 25 chips' },
+      { id: 'brk-2', type: 'break', label: 'Break 2', durationMin: 10, note: breakNote2 },
       { id: 'lvl-9', type: 'level', sb: 500, bb: 1000, ante: 100, durationMin: 10, unlimited: false },
       { id: 'lvl-10', type: 'level', sb: 1000, bb: 2000, ante: 200, durationMin: 15, unlimited: false },
     ];
@@ -35,7 +141,10 @@
       mode: mode || 'tournament', // 'quick' | 'tournament'
       name: 'Home Poker Night',
       anteEnabled: false,
-      bountyValue: 0, // per KO, paid by hand when knocked out (0 = no bounty)
+      bountyEnabled: false,
+      bountyValue: 5, // per KO, paid by hand when knocked out (used when bountyEnabled is true)
+      dealerPlayerId: null, // fixed dealer player ID (excluded from seat shuffle)
+      dealerSeat: 5, // fixed table seat (1..max(10, players)) for dealer
       buyIn: 10,
       rebuyCost: 10,
       progressiveRebuy: false,
@@ -70,7 +179,7 @@
           { id: 't-2', type: 'level', sb: 10, bb: 20, ante: 0, durationMin: 8, unlimited: false },
           { id: 't-3', type: 'level', sb: 25, bb: 50, ante: 0, durationMin: 8, unlimited: false },
           { id: 't-4', type: 'level', sb: 50, bb: 100, ante: 10, durationMin: 8, unlimited: false },
-          { id: 't-b1', type: 'break', label: 'Quick Break', durationMin: 5, note: 'Refresh drinks' },
+          { id: 't-b1', type: 'break', label: 'Quick Break', durationMin: 5, note: getRandomBreakNote() },
           { id: 't-5', type: 'level', sb: 100, bb: 200, ante: 25, durationMin: 8, unlimited: false },
           { id: 't-6', type: 'level', sb: 200, bb: 400, ante: 50, durationMin: 8, unlimited: false },
           { id: 't-7', type: 'level', sb: 500, bb: 1000, ante: 100, durationMin: 8, unlimited: false },
@@ -81,10 +190,16 @@
   }
 
   Blindson.Defaults = {
-    APP_VERSION: 'v0.0.3',
+    APP_VERSION: 'v0.0.4',
     STORAGE_KEY_STATE: 'blindson_active_state_v1',
     STORAGE_KEY_PRESETS: 'blindson_custom_presets_v1',
     STORAGE_KEY_AUDIO: 'blindson_audio_prefs_v1',
+    TEXT_LIMITS: TEXT_LIMITS,
+    BREAK_NOTES: BREAK_NOTES,
+    transliterateToAscii: transliterateToAscii,
+    stripUnsafeChars: stripUnsafeChars,
+    sanitizeText: sanitizeText,
+    getRandomBreakNote: getRandomBreakNote,
     uid: uid,
     createDefaultTimeline: createDefaultTimeline,
     createDefaultConfig: createDefaultConfig,
