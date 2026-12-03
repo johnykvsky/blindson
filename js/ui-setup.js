@@ -284,20 +284,22 @@
 
       if (item.type === 'level') {
         const isLastLevel = idx === lastLevelIdx;
+        tr.classList.add('level-row');
+        if (isLastLevel) tr.classList.add('has-unlimited-toggle');
         tr.innerHTML =
-          '<td><span class="badge">L' +
+          '<td class="cell-badge"><span class="badge">L' +
           item.levelNumber +
           '</span></td>' +
-          '<td><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="input input-sm input-num" data-field="sb" value="' +
+          '<td class="cell-sb" data-label="Small Blind"><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="input input-sm input-num" data-field="sb" value="' +
           item.sb +
           '" /></td>' +
-          '<td><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="input input-sm input-num" data-field="bb" value="' +
+          '<td class="cell-bb" data-label="Big Blind"><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="input input-sm input-num" data-field="bb" value="' +
           item.bb +
           '" /></td>' +
-          '<td class="col-ante"><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="input input-sm input-num" data-field="ante" value="' +
+          '<td class="col-ante cell-ante" data-label="Ante"><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="input input-sm input-num" data-field="ante" value="' +
           item.ante +
           '" /></td>' +
-          '<td><div class="duration-cell">' +
+          '<td class="cell-duration" data-label="Duration (min)"><div class="duration-cell">' +
           '<input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="input input-sm input-num" data-field="durationMin" value="' +
           (item.unlimited ? '' : item.durationMin) +
           '" placeholder="∞" ' +
@@ -309,7 +311,7 @@
               ' /> No limit</label>'
             : '') +
           '</div></td>' +
-          '<td><div class="row-actions">' +
+          '<td class="cell-actions"><div class="row-actions">' +
           '<button type="button" class="btn btn-ghost btn-xs" data-act="insert-break" title="Insert break after Level ' +
           item.levelNumber +
           '">☕+Break</button>' +
@@ -325,8 +327,8 @@
           '</div></td>';
       } else {
         tr.innerHTML =
-          '<td><span class="badge badge-break">BREAK</span></td>' +
-          '<td colspan="' +
+          '<td class="cell-badge"><span class="badge badge-break">BREAK</span></td>' +
+          '<td class="cell-break-info" data-label="Break Details" colspan="' +
           (anteEnabled ? 3 : 2) +
           '"><div class="break-inputs-wrap">' +
           '<input type="text" class="input input-sm break-label-input" data-field="label" value="' +
@@ -336,10 +338,10 @@
           escapeHtml(item.note || '') +
           '" placeholder="Optional note (e.g. Color up 5s)" />' +
           '</div></td>' +
-          '<td><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="input input-sm input-num" data-field="durationMin" value="' +
+          '<td class="cell-duration" data-label="Duration (min)"><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="input input-sm input-num" data-field="durationMin" value="' +
           item.durationMin +
           '" /></td>' +
-          '<td><div class="row-actions">' +
+          '<td class="cell-actions"><div class="row-actions">' +
           '<button type="button" class="btn btn-ghost btn-xs" data-act="up" ' +
           (idx === 0 ? 'disabled' : '') +
           ' title="Move up">↑</button>' +
