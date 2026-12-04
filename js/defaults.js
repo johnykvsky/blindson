@@ -219,10 +219,11 @@
   }
 
   Blindson.Defaults = {
-    APP_VERSION: 'v0.0.4',
+    APP_VERSION: 'v0.0.5',
     STORAGE_KEY_STATE: 'blindson_active_state_v1',
     STORAGE_KEY_PRESETS: 'blindson_custom_presets_v1',
     STORAGE_KEY_AUDIO: 'blindson_audio_prefs_v1',
+    STORAGE_KEY_THEME: 'blindson_theme_v1',
     TEXT_LIMITS: TEXT_LIMITS,
     BREAK_NOTES: BREAK_NOTES,
     transliterateToAscii: transliterateToAscii,

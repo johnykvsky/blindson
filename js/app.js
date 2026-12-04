@@ -235,6 +235,9 @@
     if (versionEl && Blindson.Defaults && Blindson.Defaults.APP_VERSION) {
       versionEl.textContent = Blindson.Defaults.APP_VERSION;
     }
+    if (Blindson.Theme && Blindson.Theme.init) {
+      Blindson.Theme.init();
+    }
     Blindson.UISetup.init();
     Blindson.UIGame.init();
     Blindson.UIFinish.init();

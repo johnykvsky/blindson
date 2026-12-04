@@ -1,6 +1,6 @@
-# ♠ Blindson (`v0.0.4`)
+# ♠ Blindson (`v0.0.5`)
 
-**Blindson** is a zero-dependency, offline-first poker blinds clock and home tournament manager built with plain HTML, CSS, and JavaScript. Open `index.html` directly in any modern browser—no build step, server, or internet connection required. The current app version (`v0.0.4`) is displayed in the Home screen footer.
+**Blindson** is a zero-dependency, offline-first poker blinds clock and home tournament manager built with plain HTML, CSS, and JavaScript. Open `index.html` directly in any modern browser—no build step, server, or internet connection required. The current app version (`v0.0.5`) is displayed in the Home screen footer.
 
 ---
 
@@ -20,7 +20,7 @@
 - **Live Schedule Preview** — View the complete schedule (completed, current, and upcoming levels/breaks) at any time during a game.
 
 ### Table-Ready Live Clock
-- **High-Contrast Display** — Large clock digits, level progress bar, current blinds & ante, and an "Up Next" strip (including "Blinds After Break" when a break is coming up).
+- **High-Contrast Display & Auto/Light/Dark Theme** — Large clock digits, level progress bar, current blinds & ante, and an "Up Next" strip (including "Blinds After Break" when a break is coming up), with automatic OS theme detection (`Auto`) and a one-click `Auto / Light / Dark` cycle toggle across all views.
 - **Live Telemetry** — Tracks remaining scheduled time with estimated wall-clock finish time, time until next break, and total elapsed time.
 - **Effortless Pause & Host Controls** — Click anywhere on the clock stage (or press `Space`) to pause/resume. Use the bottom transport bar to jump levels (`⏮ Prev` / `Next ⏭`—automatically disabled and grayed out on the first and last level respectively) or nudge the current level by `-1m` / `+1m`.
 - **Validated Numeric Inputs** — All numeric fields (blinds, durations, buy-ins, stacks, paid places, and manual Main Prize Pool) enforce numbers-only input—blocking letters, spaces, and disallowed symbols (including decimals on whole-number fields) and showing an inline `⚠ Numbers only` error cue if invalid characters are entered or pasted.
@@ -110,9 +110,10 @@ Then open `http://localhost:8080` in your browser.
 blindson/
 ├── index.html          # Single-page markup (Home, Setup, Live Game, Finish Wizard, Modals)
 ├── css/
-│   └── styles.css      # Dark poker-table theme, responsive layout, clock states
+│   └── styles.css      # Auto/Light/Dark poker-table themes, responsive layout, clock states
 └── js/
-    ├── defaults.js     # App version (v0.0.4), default 10-level timeline, config factory, presets, storage keys
+    ├── defaults.js     # App version (v0.0.5), default 10-level timeline, config factory, presets, storage keys
+    ├── theme.js        # Auto/Light/Dark theme manager, OS color-scheme listener, persisted preference
     ├── state.js        # Central Store, timeline normalization, player/KO/stack-checkup/undo logic, metrics
     ├── audio.js        # Web Audio API synthesizer & persisted audio preferences
     ├── timer.js        # Countdown/overtime loop, level transitions, wake lock, auto-save
@@ -129,11 +130,12 @@ blindson/
 
 ## Browser Storage
 
-Blindson stores all data locally in `localStorage` under three keys—nothing is sent to any external server:
+Blindson stores all data locally in `localStorage` under four keys—nothing is sent to any external server:
 
 - `blindson_active_state_v1` — Current/resumable game state (config, timer, players, events, break stack checkups, undo stack)
 - `blindson_custom_presets_v1` — User-saved blind structure presets
 - `blindson_audio_prefs_v1` — Mute state and volume level
+- `blindson_theme_v1` — Selected theme mode (`auto`, `light`, or `dark`)
 
 ---
 
