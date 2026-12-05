@@ -1,6 +1,6 @@
-# ♠ Blindson (`v0.0.5`)
+# ♠ Blindson
 
-**Blindson** is a zero-dependency, offline-first poker blinds clock and home tournament manager built with plain HTML, CSS, and JavaScript. Open `index.html` directly in any modern browser—no build step, server, or internet connection required. The current app version (`v0.0.5`) is displayed in the Home screen footer.
+**Blindson** is a zero-dependency, offline-first poker blinds clock and home tournament manager built with plain HTML, CSS, and JavaScript. Open `index.html` directly in any modern browser—no build step, server, or internet connection required.
 
 ---
 
