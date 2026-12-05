@@ -2,6 +2,9 @@
 
 **Blindson** is a zero-dependency, offline-first poker blinds clock and home tournament manager built with plain HTML, CSS, and JavaScript. Open `index.html` directly in any modern browser—no build step, server, or internet connection required.
 
+
+![Screenshot](blindson.jpg)
+
 ---
 
 ## Features
