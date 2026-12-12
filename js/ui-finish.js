@@ -121,8 +121,9 @@
 
     const suggested = Prizes.getSuggestedStandings(players);
 
-    // Default split is 5 paid places; reduce only if fewer players are in the tournament
-    numPaidPlaces = Math.min(5, totalPlayers);
+    // Start from the payout planned in settings (fewer places if fewer players)
+    const payout = Store.state.config.payout || {};
+    numPaidPlaces = Math.min(Math.max(1, payout.paidPlaces || 5), totalPlayers);
 
     customMainPrizePool = null;
 
@@ -131,18 +132,48 @@
       winnerIds.push(suggested[i] ? suggested[i].id : '');
     }
 
-    rules = Prizes.createPresetRules(numPaidPlaces, 'standard');
-    roundingStep = 10;
+    rules = plannedRulesFor(numPaidPlaces);
+    roundingStep = payout.roundingStep === undefined ? 10 : payout.roundingStep;
 
     const paidInput = document.getElementById('input-paid-places');
     paidInput.max = String(totalPlayers);
     paidInput.value = String(numPaidPlaces);
-    document.getElementById('select-rounding').value = String(roundingStep);
+    const roundingSel = document.getElementById('select-rounding');
+    roundingSel.value = String(roundingStep);
+    if (roundingSel.value !== String(roundingStep)) {
+      roundingStep = 10;
+      roundingSel.value = '10';
+    }
 
     renderPoolBanners();
+    renderPlanNote(payout, totalPlayers);
     renderStep1Places();
     setStep(1);
     return true;
+  }
+
+  // Say why the wizard doesn't use the planned payout as it is
+  function renderPlanNote(payout, totalPlayers) {
+    const el = document.getElementById('finish-plan-note');
+    if (!el) return;
+    let text = '';
+    const planned = Math.max(1, payout.paidPlaces || 5);
+    if (planned > totalPlayers) {
+      text =
+        'Planned ' + planned + ' paid places, but only ' + totalPlayers +
+        (totalPlayers === 1 ? ' player' : ' players') + ': paying ' + numPaidPlaces +
+        (numPaidPlaces === 1 ? ' place' : ' places') + ' with the standard split.';
+    } else {
+      const pool = getEffectiveMainPrizePool();
+      const calc = Prizes.calculatePrizeSplit(pool, rules, roundingStep);
+      if (calc.errors.length > 0) {
+        text =
+          'The planned split does not fit this prize pool (' + Util.formatMoney(pool) + '): ' +
+          calc.errors[0] + '. Adjust it in the next step or pick a preset.';
+      }
+    }
+    el.textContent = text ? '⚠ ' + text : '';
+    el.classList.toggle('hidden', !text);
   }
 
   function renderStep1Places() {
@@ -213,143 +244,242 @@
     return true;
   }
 
-  function renderStep2Rules() {
-    const effectivePool = getEffectiveMainPrizePool();
-    const listEl = document.getElementById('finish-rules-list');
-    listEl.innerHTML = '';
+  const RULE_TYPES = [
+    { val: 'fraction_total', text: 'Fraction of total' },
+    { val: 'fraction_rest', text: 'Fraction of rest' },
+    { val: 'percent_total', text: '% of total' },
+    { val: 'percent_rest', text: '% of rest' },
+    { val: 'fixed', text: 'Fixed amount' },
+    { val: 'remainder', text: 'Remainder (rest)' },
+  ];
 
-    if (rules.length !== numPaidPlaces) {
-      rules = Prizes.createPresetRules(numPaidPlaces, 'standard');
+  const RULE_TYPE_DEFAULTS = {
+    fraction_total: '1/2',
+    fraction_rest: '1/3',
+    percent_total: '30',
+    percent_rest: '50',
+    fixed: '50',
+    remainder: '',
+  };
+
+  // Used to show percentages when the real pool isn't known yet (setup)
+  const NOTIONAL_POOL = 1000;
+
+  /**
+   * Prize split rule editor, shared by the Finish wizard and tournament setup.
+   *   listEl, statusEl  where the rule rows and the status line go
+   *   getRules()        live array of { type, value }, edited in place
+   *   getPool()         prize pool to preview; 0 = unknown (show shares only)
+   *   getRoundingStep()
+   *   getPlaceNote(i)   optional text after "1st", e.g. the winner's name
+   *   onChange()        optional, after every edit
+   * Returns { render, refresh }: render rebuilds the rows, refresh only the previews.
+   */
+  function createRulesEditor(opts) {
+    function compute() {
+      const pool = opts.getPool();
+      const known = pool > 0;
+      return {
+        pool: pool,
+        known: known,
+        calc: Prizes.calculatePrizeSplit(
+          known ? pool : NOTIONAL_POOL,
+          opts.getRules(),
+          known ? opts.getRoundingStep() : 0
+        ),
+      };
     }
 
-    const calc = Prizes.calculatePrizeSplit(effectivePool, rules, roundingStep);
-
-    for (let i = 0; i < numPaidPlaces; i++) {
-      const rule = rules[i];
-      const player = Store.state.players.find(function (p) {
-        return p.id === winnerIds[i];
-      });
-      const row = document.createElement('div');
-      row.className = 'rule-row';
-
-      const whoDiv = document.createElement('div');
-      whoDiv.innerHTML =
-        '<strong>' +
-        Util.ordinal(i + 1) +
-        '</strong> <span class="muted">(' +
-        Util.escapeHtml(player ? player.name : '?') +
-        ')</span>';
-
-      const typeSel = document.createElement('select');
-      typeSel.className = 'input input-sm';
-      const ruleTypes = [
-        { val: 'fraction_total', text: 'Fraction of total' },
-        { val: 'fraction_rest', text: 'Fraction of rest' },
-        { val: 'percent_total', text: '% of total' },
-        { val: 'percent_rest', text: '% of rest' },
-        { val: 'fixed', text: 'Fixed amount' },
-        { val: 'remainder', text: 'Remainder (rest)' },
-      ];
-      ruleTypes.forEach(function (rt) {
-        const opt = document.createElement('option');
-        opt.value = rt.val;
-        opt.textContent = rt.text;
-        if (rt.val === rule.type) opt.selected = true;
-        typeSel.appendChild(opt);
-      });
-
-      const valInp = document.createElement('input');
-      valInp.type = 'text';
-      valInp.setAttribute('autocomplete', 'off');
-      valInp.className = 'input input-sm';
-      valInp.value = rule.type === 'remainder' ? '100% of rest' : rule.value;
-      valInp.disabled = rule.type === 'remainder';
-      if (rule.type === 'fraction_total') valInp.placeholder = 'e.g. 1/2';
-      else if (rule.type === 'fraction_rest') valInp.placeholder = 'e.g. 1/3';
-      else if (rule.type === 'percent_total' || rule.type === 'percent_rest') valInp.placeholder = 'e.g. 50';
-      else if (rule.type === 'fixed') valInp.placeholder = 'e.g. 50';
-
-      if (rule.type === 'fraction_total' || rule.type === 'fraction_rest') {
-        Util.attachNumericGuard(valInp, { allowSlash: true, errorMessage: '⚠ Numbers and "/" only' });
-      } else if (rule.type === 'percent_total' || rule.type === 'percent_rest') {
-        valInp.setAttribute('inputmode', 'decimal');
-        Util.attachNumericGuard(valInp, { allowDecimal: true, errorMessage: '⚠ Numbers only' });
-      } else if (rule.type === 'fixed') {
-        valInp.setAttribute('inputmode', 'numeric');
-        Util.attachNumericGuard(valInp);
+    function previewHtml(res, idx) {
+      const amount = res.calc.amounts[idx] || 0;
+      if (res.known) return formatRulePreviewHtml(amount, res.pool);
+      const rule = opts.getRules()[idx];
+      if (rule && rule.type === 'fixed') {
+        return Util.escapeHtml(Util.formatMoney(amount));
       }
+      const pct = (amount / NOTIONAL_POOL) * 100;
+      const pctText =
+        Math.abs(pct - Math.round(pct)) < 0.05 ? String(Math.round(pct)) : pct.toFixed(1);
+      return '<span class="rule-preview-pct">' + pctText + '%</span>';
+    }
 
-      const previewEl = document.createElement('div');
-      previewEl.className = 'rule-preview';
-      previewEl.innerHTML = formatRulePreviewHtml(calc.amounts[i] || 0, effectivePool);
+    function renderStatus(res) {
+      const statusEl = opts.statusEl;
+      const calc = res.calc;
+      const places = opts.getRules().length;
+      if (calc.errors.length > 0) {
+        statusEl.className = 'split-status err';
+        statusEl.textContent = '⚠ ' + calc.errors[0];
+        return;
+      }
+      if (Math.abs(calc.unallocated) < 0.01 && res.known && calc.zeroPaidPlaces > 0) {
+        statusEl.className = 'split-status warn';
+        statusEl.textContent =
+          '⚠ ' +
+          calc.zeroPaidPlaces +
+          (calc.zeroPaidPlaces === 1 ? ' paid place gets' : ' paid places get') +
+          ' nothing: the pool is too small for ' +
+          places +
+          ' places at this rounding. Reduce paid places or rounding.';
+      } else if (Math.abs(calc.unallocated) < 0.01) {
+        statusEl.className = 'split-status ok';
+        statusEl.textContent = res.known
+          ? '✓ Fully allocated: ' +
+            Util.formatMoney(calc.totalAllocated) +
+            ' of ' +
+            Util.formatMoney(res.pool)
+          : '✓ Splits the whole prize pool';
+      } else if (calc.unallocated > 0) {
+        statusEl.className = 'split-status warn';
+        statusEl.textContent =
+          'Unallocated remainder' +
+          (res.known ? ': ' + Util.formatMoney(calc.unallocated) : '') +
+          ' (set the last place to "Remainder" to allocate 100%).';
+      } else {
+        statusEl.className = 'split-status err';
+        statusEl.textContent = res.known
+          ? 'Over-allocated by ' + Util.formatMoney(Math.abs(calc.unallocated))
+          : 'Over-allocated: the places add up to more than the prize pool';
+      }
+    }
 
-      (function (idx) {
+    function changed() {
+      if (opts.onChange) opts.onChange();
+    }
+
+    function refresh() {
+      const res = compute();
+      opts.listEl.querySelectorAll('.rule-preview').forEach(function (el, idx) {
+        el.innerHTML = previewHtml(res, idx);
+      });
+      renderStatus(res);
+    }
+
+    function render() {
+      const rules = opts.getRules();
+      const listEl = opts.listEl;
+      listEl.innerHTML = '';
+      const res = compute();
+
+      rules.forEach(function (rule, i) {
+        const row = document.createElement('div');
+        row.className = 'rule-row';
+
+        const whoDiv = document.createElement('div');
+        const note = opts.getPlaceNote ? opts.getPlaceNote(i) : '';
+        whoDiv.innerHTML =
+          '<strong>' +
+          Util.ordinal(i + 1) +
+          '</strong>' +
+          (note ? ' <span class="muted">(' + Util.escapeHtml(note) + ')</span>' : '');
+
+        const typeSel = document.createElement('select');
+        typeSel.className = 'input input-sm';
+        typeSel.setAttribute('aria-label', Util.ordinal(i + 1) + ' place split type');
+        RULE_TYPES.forEach(function (rt) {
+          const opt = document.createElement('option');
+          opt.value = rt.val;
+          opt.textContent = rt.text;
+          if (rt.val === rule.type) opt.selected = true;
+          typeSel.appendChild(opt);
+        });
+
+        const valInp = document.createElement('input');
+        valInp.type = 'text';
+        valInp.setAttribute('autocomplete', 'off');
+        valInp.setAttribute('aria-label', Util.ordinal(i + 1) + ' place split value');
+        valInp.className = 'input input-sm';
+        valInp.value = rule.type === 'remainder' ? '100% of rest' : rule.value;
+        valInp.disabled = rule.type === 'remainder';
+        if (rule.type === 'fraction_total') valInp.placeholder = 'e.g. 1/2';
+        else if (rule.type === 'fraction_rest') valInp.placeholder = 'e.g. 1/3';
+        else if (rule.type === 'percent_total' || rule.type === 'percent_rest') valInp.placeholder = 'e.g. 50';
+        else if (rule.type === 'fixed') valInp.placeholder = 'e.g. 50';
+
+        if (rule.type === 'fraction_total' || rule.type === 'fraction_rest') {
+          Util.attachNumericGuard(valInp, { allowSlash: true, errorMessage: '⚠ Numbers and "/" only' });
+        } else if (rule.type === 'percent_total' || rule.type === 'percent_rest') {
+          valInp.setAttribute('inputmode', 'decimal');
+          Util.attachNumericGuard(valInp, { allowDecimal: true, errorMessage: '⚠ Numbers only' });
+        } else if (rule.type === 'fixed') {
+          valInp.setAttribute('inputmode', 'numeric');
+          Util.attachNumericGuard(valInp);
+        }
+
+        const previewEl = document.createElement('div');
+        previewEl.className = 'rule-preview';
+        previewEl.innerHTML = previewHtml(res, i);
+
         typeSel.addEventListener('change', function () {
-          const nextType = typeSel.value;
-          rules[idx].type = nextType;
-          if (nextType === 'fraction_total') rules[idx].value = '1/2';
-          else if (nextType === 'fraction_rest') rules[idx].value = '1/3';
-          else if (nextType === 'percent_total') rules[idx].value = '30';
-          else if (nextType === 'percent_rest') rules[idx].value = '50';
-          else if (nextType === 'fixed') rules[idx].value = '50';
-          else rules[idx].value = '';
-          renderStep2Rules();
+          const cur = opts.getRules()[i];
+          if (!cur) return;
+          cur.type = typeSel.value;
+          cur.value = RULE_TYPE_DEFAULTS[cur.type] || '';
+          changed();
+          render();
         });
 
         valInp.addEventListener('input', function () {
-          rules[idx].value = valInp.value;
-          updateStep2PreviewsOnly();
+          const cur = opts.getRules()[i];
+          if (!cur) return;
+          cur.value = valInp.value;
+          changed();
+          refresh();
         });
-      })(i);
 
-      row.appendChild(whoDiv);
-      row.appendChild(typeSel);
-      row.appendChild(valInp);
-      row.appendChild(previewEl);
-      listEl.appendChild(row);
+        row.appendChild(whoDiv);
+        row.appendChild(typeSel);
+        row.appendChild(valInp);
+        row.appendChild(previewEl);
+        listEl.appendChild(row);
+      });
+
+      renderStatus(res);
     }
 
-    renderStep2Status(calc);
+    return { render: render, refresh: refresh };
+  }
+
+  let wizardRulesEditor = null;
+  function getWizardRulesEditor() {
+    if (!wizardRulesEditor) {
+      wizardRulesEditor = createRulesEditor({
+        listEl: document.getElementById('finish-rules-list'),
+        statusEl: document.getElementById('finish-rules-status'),
+        getRules: function () { return rules; },
+        getPool: getEffectiveMainPrizePool,
+        getRoundingStep: function () { return roundingStep; },
+        getPlaceNote: function (i) {
+          const player = Store.state.players.find(function (p) {
+            return p.id === winnerIds[i];
+          });
+          return player ? player.name : '?';
+        },
+      });
+    }
+    return wizardRulesEditor;
+  }
+
+  // The planned split for `count` places (from settings), else the standard split
+  function plannedRulesFor(count) {
+    const payout = Store.state.config.payout;
+    if (payout && Array.isArray(payout.rules) && payout.rules.length === count) {
+      return payout.rules.map(function (r) {
+        return { type: r.type, value: r.value };
+      });
+    }
+    return Prizes.createPresetRules(count, 'standard');
+  }
+
+  function renderStep2Rules() {
+    if (rules.length !== numPaidPlaces) {
+      rules = plannedRulesFor(numPaidPlaces);
+    }
+    getWizardRulesEditor().render();
   }
 
   function updateStep2PreviewsOnly() {
-    const effectivePool = getEffectiveMainPrizePool();
-    const calc = Prizes.calculatePrizeSplit(effectivePool, rules, roundingStep);
-    const previews = document.querySelectorAll('#finish-rules-list .rule-preview');
-    previews.forEach(function (el, idx) {
-      el.innerHTML = formatRulePreviewHtml(calc.amounts[idx] || 0, effectivePool);
-    });
-    renderStep2Status(calc);
-  }
-
-  function renderStep2Status(calc) {
-    const effectivePool = getEffectiveMainPrizePool();
-    const statusEl = document.getElementById('finish-rules-status');
-
-    if (calc.errors.length > 0) {
-      statusEl.className = 'split-status err';
-      statusEl.textContent = '⚠ ' + calc.errors[0];
-      return;
-    }
-
-    if (Math.abs(calc.unallocated) < 0.01) {
-      statusEl.className = 'split-status ok';
-      statusEl.textContent =
-        '✓ Fully allocated: ' +
-        Util.formatMoney(calc.totalAllocated) +
-        ' of ' +
-        Util.formatMoney(effectivePool);
-    } else if (calc.unallocated > 0) {
-      statusEl.className = 'split-status warn';
-      statusEl.textContent =
-        'Unallocated remainder: ' +
-        Util.formatMoney(calc.unallocated) +
-        ' (set the last place to "Remainder" to allocate 100%).';
-    } else {
-      statusEl.className = 'split-status err';
-      statusEl.textContent =
-        'Over-allocated by ' + Util.formatMoney(Math.abs(calc.unallocated));
-    }
+    getWizardRulesEditor().refresh();
   }
 
   function renderStep3Results() {
@@ -509,7 +639,10 @@
     const lines = [
       '🏆 ' + (cfg.name || 'Poker Tournament') + ' — Final Results',
       'Main Prize Pool: ' +
-        Util.formatMoney(lastSettlement.totals.prizes) +
+        Util.formatMoney(getEffectiveMainPrizePool()) +
+        (Math.abs(getEffectiveMainPrizePool() - lastSettlement.totals.prizes) >= 0.01
+          ? ' (paid out: ' + Util.formatMoney(lastSettlement.totals.prizes) + ')'
+          : '') +
         (hasBounty
           ? ' | Bounties: ' + Util.formatMoney(lastSettlement.totals.bounties)
           : ''),
@@ -658,7 +791,7 @@
       const maxP = Math.max(1, Store.state.players.length);
       numPaidPlaces = Math.min(maxP, Math.max(1, parseInt(e.target.value, 10) || 1));
       e.target.value = String(numPaidPlaces);
-      rules = Prizes.createPresetRules(numPaidPlaces, 'standard');
+      rules = plannedRulesFor(numPaidPlaces);
       renderStep1Places();
     });
     paidPlacesInput.addEventListener('blur', function () {
@@ -691,6 +824,12 @@
     document.getElementById('btn-step2-next').addEventListener('click', function () {
       if (renderStep3Results()) {
         setStep(3);
+        Store.markFinished({
+          winnerIds: winnerIds,
+          rules: rules,
+          roundingStep: roundingStep,
+          customMainPrizePool: customMainPrizePool,
+        });
       }
     });
 
@@ -701,8 +840,52 @@
     document.getElementById('btn-copy-summary').addEventListener('click', copySummaryToClipboard);
   }
 
+  /**
+   * Show the saved results of a finished game (after a reload). Falls back to the
+   * normal wizard when the saved prize choices are missing or no longer valid.
+   */
+  function restoreFinishedResults() {
+    const setup = Store.state.prizeSetup;
+    const players = Store.state.players;
+    if (!setup || players.length === 0) {
+      return openFinishWizard();
+    }
+
+    numPaidPlaces = Math.min(setup.winnerIds.length, players.length);
+    winnerIds = setup.winnerIds.slice(0, numPaidPlaces);
+    rules = setup.rules.slice(0, numPaidPlaces).map(function (r) {
+      return { type: r.type, value: r.value };
+    });
+    roundingStep = setup.roundingStep;
+    customMainPrizePool = setup.customMainPrizePool;
+
+    const paidInput = document.getElementById('input-paid-places');
+    paidInput.max = String(players.length);
+    paidInput.value = String(numPaidPlaces);
+    const roundingSel = document.getElementById('select-rounding');
+    roundingSel.value = String(roundingStep);
+    if (roundingSel.value !== String(roundingStep)) {
+      roundingStep = 10;
+      roundingSel.value = '10';
+    }
+
+    renderPoolBanners();
+    const planNote = document.getElementById('finish-plan-note');
+    if (planNote) planNote.classList.add('hidden');
+    renderStep1Places();
+    renderStep2Rules();
+    if (!renderStep3Results()) {
+      setStep(1);
+      return true;
+    }
+    setStep(3);
+    return true;
+  }
+
   Blindson.UIFinish = {
     init: initFinishUI,
     open: openFinishWizard,
+    restore: restoreFinishedResults,
+    createRulesEditor: createRulesEditor,
   };
 })(window);

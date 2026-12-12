@@ -1,0 +1,24 @@
+# Dependencies (dev only: Playwright for the e2e tests)
+node_modules/
+
+# Playwright output
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Logs and coverage
+npm-debug.log*
+*.log
+coverage/
+
+# Local environment
+.env
+.env.*
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

@@ -152,45 +152,56 @@
     return rules;
   }
 
-  /**
-   * Safety guard after standard nearest-step rounding of earlier places:
-   * Only kicks in if rounding pushed the sum to/above the pool (leaving the
-   * last place with 0 or less when its unrounded share was > 0). In that case,
-   * round down the place(s) rounded up the most until the last place is paid.
-   */
-  function ensureRemainderPayout(amounts, exactAmounts, adjustableIndices, targetSum, pool, rawRem, step) {
-    if (!step || step <= 0 || adjustableIndices.length === 0) return;
+  function round2(v) {
+    return Math.round(v * 100) / 100;
+  }
 
-    function currentSum() {
-      let s = 0;
-      for (let i = 0; i < amounts.length; i++) s += amounts[i];
-      return Math.round(s * 100) / 100;
+  /**
+   * Round the shares in `indices` to multiples of `step` so that they sum to `target`
+   * (largest-remainder / Hamilton method). Every share is floored to the step, then the
+   * leftover steps go to the largest fractional parts (ties go to the higher place).
+   * Unlike rounding each share on its own, this never pays a lower place more than a
+   * higher one when the exact shares are non-increasing. Any sub-step residue goes to
+   * `residueIdx`, or to the first place if that would put the residue place above the
+   * place before it.
+   */
+  function apportionToStep(amounts, exactAmounts, indices, target, step, residueIdx) {
+    if (indices.length === 0) return;
+    // "No rounding" still pays whole cents
+    if (!step || step <= 0) step = 0.01;
+
+    const eps = 1e-9;
+    let floorSum = 0;
+    indices.forEach(function (idx) {
+      amounts[idx] = round2(Math.floor(Math.max(0, exactAmounts[idx]) / step + eps) * step);
+      floorSum += amounts[idx];
+    });
+
+    let leftoverUnits = Math.max(0, Math.floor((target - floorSum) / step + eps));
+    const byFraction = indices.slice().sort(function (a, b) {
+      const fa = exactAmounts[a] - amounts[a];
+      const fb = exactAmounts[b] - amounts[b];
+      if (Math.abs(fb - fa) > eps) return fb - fa;
+      return a - b;
+    });
+    for (let k = 0; k < byFraction.length && leftoverUnits > 0; k++) {
+      amounts[byFraction[k]] = round2(amounts[byFraction[k]] + step);
+      leftoverUnits--;
     }
 
-    const maxIter = adjustableIndices.length * 4 + 10;
-    for (let iter = 0; iter < maxIter; iter++) {
-      const sum = currentSum();
-      const exceedsPool = targetSum <= pool + 0.01 && sum > pool + 1e-6;
-      const starvesLastPlace = rawRem > 0.01 && sum >= pool - 1e-6;
+    let allocated = 0;
+    indices.forEach(function (idx) {
+      allocated += amounts[idx];
+    });
+    const residue = round2(target - allocated);
+    if (Math.abs(residue) < 0.005) return;
 
-      if (!exceedsPool && !starvesLastPlace) {
-        break;
-      }
-
-      let bestIdx = -1;
-      let bestErr = -Infinity;
-      // Pick the place rounded up the most (breaking ties toward lower places)
-      for (let k = adjustableIndices.length - 1; k >= 0; k--) {
-        const idx = adjustableIndices[k];
-        if (amounts[idx] < step - 1e-6) continue;
-        const err = amounts[idx] - exactAmounts[idx];
-        if (err > bestErr + 1e-9) {
-          bestErr = err;
-          bestIdx = idx;
-        }
-      }
-      if (bestIdx === -1) break;
-      amounts[bestIdx] = Math.round((amounts[bestIdx] - step) * 100) / 100;
+    const pos = indices.indexOf(residueIdx);
+    const prevIdx = pos > 0 ? indices[pos - 1] : -1;
+    if (prevIdx !== -1 && amounts[residueIdx] + residue > amounts[prevIdx] + eps) {
+      amounts[indices[0]] = round2(amounts[indices[0]] + residue);
+    } else {
+      amounts[residueIdx] = round2(amounts[residueIdx] + residue);
     }
   }
 
@@ -279,84 +290,47 @@
       rules[rules.length - 1].type !== 'fixed' &&
       Math.abs(totalExact - pool) < 0.01;
 
-    if (remainderIndices.length > 0) {
-      const adjustableIndices = [];
-      let rawNonRemSum = 0;
-
-      for (let i = 0; i < rules.length; i++) {
-        if (!rules[i] || rules[i].type === 'remainder') continue;
-        rawNonRemSum += exactAmounts[i];
-        rawAmounts[i] = roundToStep(exactAmounts[i], step);
-        if (rules[i].type !== 'fixed') {
-          adjustableIndices.push(i);
-        }
+    // Fixed amounts are paid exactly as entered; every other place is rounded to the step.
+    let fixedSum = 0;
+    const roundedIndices = [];
+    for (let i = 0; i < rules.length; i++) {
+      if (!rules[i]) continue;
+      if (rules[i].type === 'fixed') {
+        rawAmounts[i] = round2(exactAmounts[i]);
+        fixedSum += rawAmounts[i];
+      } else {
+        roundedIndices.push(i);
       }
+    }
 
-      if (errors.length === 0 && step > 0) {
-        const rawRem = Math.max(0, pool - rawNonRemSum);
-        ensureRemainderPayout(
-          rawAmounts,
-          exactAmounts,
-          adjustableIndices,
-          rawNonRemSum,
-          pool,
-          rawRem,
-          step
-        );
-      }
-
-      const allocatedBeforeRem = rawAmounts.reduce(function (a, b) {
-        return a + b;
-      }, 0);
-      const remaining = Math.round((pool - allocatedBeforeRem) * 100) / 100;
-      const share = Math.max(0, remaining) / remainderIndices.length;
-      let distributed = 0;
-      for (let k = 0; k < remainderIndices.length; k++) {
-        const idx = remainderIndices[k];
-        if (k === remainderIndices.length - 1) {
-          // Last place takes the exact leftover so total equals the pool
-          rawAmounts[idx] = Math.max(0, Math.round((remaining - distributed) * 100) / 100);
-        } else {
-          const r = roundToStep(share, step);
-          rawAmounts[idx] = r;
-          distributed += r;
-        }
-      }
+    if (remainderIndices.length > 0 && errors.length === 0 && totalExact <= pool + 0.01) {
+      // Remainder places share whatever the other rules leave over
+      const remShare = Math.max(0, pool - totalExact) / remainderIndices.length;
+      remainderIndices.forEach(function (idx) {
+        exactAmounts[idx] = remShare;
+      });
+      apportionToStep(
+        rawAmounts,
+        exactAmounts,
+        roundedIndices,
+        pool - fixedSum,
+        step,
+        remainderIndices[remainderIndices.length - 1]
+      );
     } else if (lastAbsorbsRounding) {
-      const lastIdx = rules.length - 1;
-      const adjustableIndices = [];
-      let rawPrefixSum = 0;
-
-      for (let i = 0; i < lastIdx; i++) {
-        if (!rules[i]) continue;
-        rawPrefixSum += exactAmounts[i];
-        rawAmounts[i] = roundToStep(exactAmounts[i], step);
-        if (rules[i].type !== 'fixed') {
-          adjustableIndices.push(i);
-        }
-      }
-
-      if (step > 0) {
-        ensureRemainderPayout(
-          rawAmounts,
-          exactAmounts,
-          adjustableIndices,
-          rawPrefixSum,
-          pool,
-          exactAmounts[lastIdx],
-          step
-        );
-      }
-
-      const prefixAllocated = rawAmounts.reduce(function (a, b) {
-        return a + b;
-      }, 0);
-      rawAmounts[lastIdx] = Math.max(0, Math.round((pool - prefixAllocated) * 100) / 100);
+      apportionToStep(
+        rawAmounts,
+        exactAmounts,
+        roundedIndices,
+        pool - fixedSum,
+        step,
+        rules.length - 1
+      );
     } else {
-      for (let i = 0; i < rules.length; i++) {
-        if (!rules[i]) continue;
-        rawAmounts[i] = roundToStep(exactAmounts[i], step);
-      }
+      // Rules don't add up to the pool (or are invalid): round each place independently
+      roundedIndices.forEach(function (idx) {
+        rawAmounts[idx] = rules[idx].type === 'remainder' ? 0 : roundToStep(exactAmounts[idx], step);
+      });
     }
 
     const totalAllocated = Math.round(rawAmounts.reduce(function (a, b) { return a + b; }, 0) * 100) / 100;
@@ -372,6 +346,9 @@
       unallocated: unallocated,
       errors: errors,
       isExactMatch: Math.abs(unallocated) < 0.01 && errors.length === 0,
+      zeroPaidPlaces: rawAmounts.reduce(function (count, amount) {
+        return count + (amount <= 0 ? 1 : 0);
+      }, 0),
     };
   }
 
@@ -473,7 +450,45 @@
     };
   }
 
+  /**
+   * Problems with a planned payout ({ paidPlaces, roundingStep, rules }) for
+   * `playerCount` players and a prize pool of `pool` (0 = not known yet).
+   * Returns a list of messages (empty when the plan fits).
+   */
+  function planWarnings(payout, playerCount, pool) {
+    const out = [];
+    const places = Math.max(1, Math.floor(Number(payout && payout.paidPlaces) || 1));
+    const players = Math.max(0, Math.floor(Number(playerCount) || 0));
+    if (players > 0 && places > players) {
+      out.push(
+        places + ' paid places planned but only ' + players +
+          (players === 1 ? ' player' : ' players') + ': at most ' + players +
+          (players === 1 ? ' place' : ' places') + ' can be paid, with the standard split.'
+      );
+      return out;
+    }
+    const rules = payout && Array.isArray(payout.rules) && payout.rules.length === places
+      ? payout.rules
+      : [];
+    const hasFixed = rules.some(function (r) { return r.type === 'fixed'; });
+    if (pool > 0 && rules.length) {
+      const calc = calculatePrizeSplit(pool, rules, payout.roundingStep);
+      if (calc.errors.length > 0) {
+        out.push('The planned split does not fit a prize pool of ' + pool + ': ' + calc.errors[0] + '.');
+        return out;
+      }
+    }
+    if (hasFixed) {
+      out.push(
+        'Fixed amounts stay the same whatever the pool: if fewer players join or rebuy, ' +
+          'they may not fit. Shares (% or fractions) grow and shrink with the pool.'
+      );
+    }
+    return out;
+  }
+
   Blindson.Prizes = {
+    planWarnings: planWarnings,
     parseFractionValue: parseFractionValue,
     getDefaultPercentages: getDefaultPercentages,
     createPresetRules: createPresetRules,

@@ -26,13 +26,24 @@
     }
   }
 
+  function isResumableStatus(status) {
+    return status === 'running' || status === 'paused' || status === 'finished';
+  }
+
   function renderHomeResumeBanner() {
     const saved = Store.loadSaved();
     const banner = document.getElementById('resume-banner');
-    if (!saved || (saved.status !== 'running' && saved.status !== 'paused')) {
+    if (!saved || !isResumableStatus(saved.status)) {
       banner.classList.add('hidden');
       return;
     }
+    const isFinished = saved.status === 'finished';
+    document.getElementById('resume-badge').textContent = isFinished
+      ? 'Finished Game — Results Saved'
+      : 'Unfinished Game Found';
+    document.getElementById('btn-resume-saved').textContent = isFinished
+      ? 'View Results'
+      : 'Resume Game';
 
     const tl = saved.config.timeline || [];
     const cur = tl[saved.timer.currentIndex] || tl[0];
@@ -45,7 +56,7 @@
     document.getElementById('resume-title').textContent =
       saved.config.mode === 'quick' ? 'Quick Blinds Session' : (saved.config.name || 'Poker Tournament');
     document.getElementById('resume-meta').textContent =
-      label +
+      (isFinished ? 'Finished' : label) +
       ' • ' +
       (saved.config.mode === 'tournament'
         ? saved.players.length + ' players'
@@ -79,6 +90,7 @@
     document.getElementById('chk-sound-warn-blinds').addEventListener('change', function (e) {
       Store.state.config.warnBeforeBlindsUp = e.target.checked;
       Store.save();
+      if (activeView === 'view-setup') Store.saveSetupDraft();
     });
 
     document.querySelectorAll('[data-test-sound]').forEach(function (btn) {
@@ -149,28 +161,76 @@
     });
   }
 
+  let pendingNewGameAction = null;
+
+  function getResumableSavedGame() {
+    const saved = Store.loadSaved();
+    if (saved && isResumableStatus(saved.status)) {
+      return saved;
+    }
+    return null;
+  }
+
+  // Run `action` right away, or after confirmation if it would replace a saved game.
+  function confirmReplaceSavedGame(action) {
+    const saved = getResumableSavedGame();
+    if (!saved) {
+      action();
+      return;
+    }
+    pendingNewGameAction = action;
+    document.getElementById('confirm-new-game-name').textContent =
+      saved.config.mode === 'quick'
+        ? '(Quick Blinds session)'
+        : '"' + (saved.config.name || 'Poker Tournament') + '"';
+    Util.openModal('modal-confirm-new-game');
+  }
+
   function initNavigation() {
-    // Home actions
-    document.getElementById('btn-quick-start-now').addEventListener('click', function () {
-      Store.resetForMode('quick');
-      Timer.startNewGame();
-      showView('view-game');
+    document.getElementById('btn-confirm-new-game').addEventListener('click', function () {
+      const action = pendingNewGameAction;
+      pendingNewGameAction = null;
+      Util.closeModal('modal-confirm-new-game');
+      if (action) action();
     });
 
-    document.getElementById('btn-quick-customize').addEventListener('click', function () {
-      Store.resetForMode('quick');
+    // Home actions
+    document.getElementById('btn-quick-start-now').addEventListener('click', function () {
+      confirmReplaceSavedGame(function () {
+        Store.resetForMode('quick');
+        Timer.startNewGame();
+        showView('view-game');
+      });
+    });
+
+    // Open setup for `mode`, bringing back an unfinished setup if there is one
+    function openSetup(mode) {
+      Store.resetForMode(mode);
+      const restored = Store.restoreSetupDraft(mode);
       showView('view-setup');
+      if (restored) {
+        Util.toast('Restored your unfinished setup ("Clear Setup" starts from scratch)');
+      }
+    }
+
+    document.getElementById('btn-quick-customize').addEventListener('click', function () {
+      openSetup('quick');
     });
 
     document.getElementById('btn-setup-tournament').addEventListener('click', function () {
-      Store.resetForMode('tournament');
-      showView('view-setup');
+      openSetup('tournament');
     });
 
     document.getElementById('btn-resume-saved').addEventListener('click', function () {
       const saved = Store.loadSaved();
       if (!saved) return;
       Timer.resumeFromSaved(saved);
+      if (saved.status === 'finished') {
+        if (Blindson.UIFinish.restore()) {
+          showView('view-finish');
+        }
+        return;
+      }
       showView('view-game');
       Util.toast('Resumed saved game (paused — click clock to continue)');
     });
@@ -192,8 +252,30 @@
         Util.toast('Please add at least one blind level.');
         return;
       }
-      Timer.startNewGame();
-      showView('view-game');
+      const issues = Blindson.State.validateTimeline(cfg.timeline);
+      if (issues.length > 0) {
+        Util.toast('Fix the schedule first: ' + issues[0].message);
+        return;
+      }
+      confirmReplaceSavedGame(function () {
+        const mode = Store.state.config.mode;
+        Timer.startNewGame();
+        Store.clearSetupDraft(mode); // it is a game now
+        showView('view-game');
+      });
+    });
+
+    // Clear Setup: back to a blank setup for the current mode
+    document.getElementById('btn-setup-clear').addEventListener('click', function () {
+      Util.openModal('modal-clear-setup');
+    });
+    document.getElementById('btn-confirm-clear-setup').addEventListener('click', function () {
+      const mode = Store.state.config.mode;
+      Util.closeModal('modal-clear-setup');
+      Store.clearSetupDraft(mode);
+      Store.resetForMode(mode);
+      Blindson.UISetup.render();
+      Util.toast('Setup cleared');
     });
 
     // Game actions
@@ -218,6 +300,7 @@
 
     // Finish actions
     document.getElementById('btn-finish-back-to-game').addEventListener('click', function () {
+      Store.reopenFinished();
       showView('view-game');
     });
 
@@ -227,6 +310,45 @@
       Store.resetForMode('tournament');
       showView('view-home');
       Util.toast('Ready for a new game!');
+    });
+  }
+
+  /**
+   * Another tab changed or removed the saved game. A tab with that game open must stop
+   * writing (it would overwrite the newer game) and offer a reload; a tab showing the
+   * home screen just refreshes its banner.
+   */
+  function initMultiTabGuard() {
+    global.addEventListener('storage', function (e) {
+      if (!e || e.key !== Blindson.Defaults.STORAGE_KEY_STATE) return;
+
+      if (activeView === 'view-home' || activeView === 'view-setup') {
+        if (isResumableStatus(Store.state.status)) {
+          // Drop the in-memory copy of the old game so nothing can save it again
+          Timer.stopCompletely();
+          Store.resetForMode('tournament');
+        }
+        if (activeView === 'view-home') renderHomeResumeBanner();
+        return;
+      }
+
+      if (Store.readOnly) return;
+      Store.readOnly = true;
+      Timer.stopCompletely();
+      if (Store.state.status === 'running') {
+        Store.state.status = 'paused';
+        Store.state.timer.lastTickAt = null;
+        Store.emit('pause');
+      }
+      Util.openModal('modal-stale-tab');
+    });
+
+    Store.subscribe(function (_state, reason) {
+      if (reason === 'read_only') Util.openModal('modal-stale-tab');
+    });
+
+    document.getElementById('btn-stale-tab-reload').addEventListener('click', function () {
+      global.location.reload();
     });
   }
 
@@ -244,6 +366,7 @@
     initSoundModal();
     initGlobalModalsAndShortcuts();
     initNavigation();
+    initMultiTabGuard();
     showView('view-home');
   });
 })(window);

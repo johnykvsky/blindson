@@ -8,8 +8,12 @@
   const Util = Blindson.Util;
 
   let koVictimId = null;
+  const KO_NO_KILLER = '__none__';
   let sidebarOpen = true;
   let activeStackBreakItem = null;
+  // Unsaved stack entries per break id ({ playerId: rawValue }). Kept when the modal is
+  // closed without saving (Esc, backdrop, ✕) so typed counts are never lost.
+  const stackDrafts = {};
   let isClockFullscreen = false;
   let enteredNativeFullscreen = false;
 
@@ -28,6 +32,8 @@
       fsBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
       fsBtn.title = active ? 'Exit Fullscreen (Esc / F)' : 'Toggle Fullscreen (F)';
     }
+    // A paused clock shown fullscreen keeps the screen awake too
+    Blindson.Timer.setClockFullscreen(active);
   }
 
   function enterFullscreen() {
@@ -96,6 +102,59 @@
     }
   }
 
+  const WAKE_PROBLEM_TEXT = {
+    unsupported:
+      'This browser cannot keep the screen awake. Set a longer screen timeout in the device settings, or keep touching the screen.',
+    denied:
+      'The browser refused to keep the screen awake (battery saver, or the page is not opened over https / localhost). Set a longer screen timeout in the device settings.',
+  };
+
+  // Warning badges in the top bar
+  function renderStatusWarnings() {
+    const saveEl = document.getElementById('status-save-warning');
+    if (saveEl) saveEl.classList.toggle('hidden', !Store.saveFailed);
+    const wakeEl = document.getElementById('status-wake-warning');
+    if (wakeEl) {
+      const problem = Timer.getScreenAwakeProblem();
+      wakeEl.classList.toggle('hidden', !problem);
+      wakeEl.title = problem ? WAKE_PROBLEM_TEXT[problem] : '';
+    }
+  }
+
+  // Show a tip only once per browser
+  function showTipOnce(key, message) {
+    const storageKey = Blindson.Defaults.STORAGE_KEY_TIPS;
+    try {
+      const seen = JSON.parse(localStorage.getItem(storageKey) || '{}') || {};
+      if (seen[key]) return false;
+      seen[key] = true;
+      localStorage.setItem(storageKey, JSON.stringify(seen));
+    } catch (err) {
+      // storage unavailable: show it anyway
+    }
+    Util.toast(message, 10000);
+    return true;
+  }
+
+  // Remaining planned time & estimated wall-clock end
+  function renderPlannedEnd() {
+    const plan = Store.getPlannedEnd(Date.now());
+    const endTitleEl = document.getElementById('lbl-planned-end-title');
+    const endValEl = document.getElementById('lbl-planned-end-val');
+    const endClockEl = document.getElementById('lbl-planned-end-clock');
+    if (!endTitleEl || !endValEl || !endClockEl) return;
+
+    if (plan.overtime) {
+      endTitleEl.textContent = 'Schedule';
+      endValEl.textContent = 'Overtime';
+      endClockEl.textContent = '';
+    } else {
+      endTitleEl.textContent = plan.untilFinalLevel ? 'Until Final Level' : 'Planned End';
+      endValEl.textContent = Util.formatClockMs(plan.remainingMs, true);
+      endClockEl.textContent = '(~' + Util.formatWallClock(plan.endsAt) + ')';
+    }
+  }
+
   function renderClockDisplay() {
     const state = Store.state;
     const cfg = state.config;
@@ -130,24 +189,8 @@
     document.getElementById('game-title-label').textContent =
       cfg.mode === 'quick' ? 'Blinds Timer' : (cfg.name || 'Poker Tournament');
 
-    // Remaining planned time & estimated wall clock end
-    const remainingPlannedMs = Store.getRemainingPlannedMs();
-    const hasUnlimitedEnd = cfg.timeline.some(function (it) {
-      return it.unlimited;
-    });
-    const endTitleEl = document.getElementById('lbl-planned-end-title');
-    const endValEl = document.getElementById('lbl-planned-end-val');
-    const endClockEl = document.getElementById('lbl-planned-end-clock');
-
-    if (isOvertime && remainingPlannedMs <= 0) {
-      endTitleEl.textContent = 'Schedule';
-      endValEl.textContent = 'Overtime';
-      endClockEl.textContent = '';
-    } else {
-      endTitleEl.textContent = hasUnlimitedEnd ? 'Until Final Level' : 'Planned End';
-      endValEl.textContent = Util.formatClockMs(remainingPlannedMs, true);
-      endClockEl.textContent = '(~' + Util.formatWallClock(Date.now() + remainingPlannedMs) + ')';
-    }
+    renderPlannedEnd();
+    renderStatusWarnings();
 
     // Next Break pill
     const nextBreakEl = document.getElementById('lbl-next-break-val');
@@ -592,22 +635,30 @@
       return p.status === 'active' && p.id !== victimId;
     });
 
+    // No pre-selected eliminator: a quick confirm must not award the bounty to whoever
+    // happens to be listed first.
+    const noneOpt = document.createElement('option');
+    noneOpt.value = KO_NO_KILLER;
+    noneOpt.textContent =
+      otherActive.length === 0 ? 'No other active player' : '— No one / Unassigned (no bounty) —';
+
     if (otherActive.length === 0) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = 'No other active player';
-      select.appendChild(opt);
+      select.appendChild(noneOpt);
+      select.value = KO_NO_KILLER;
     } else {
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = '— Select who knocked them out —';
+      placeholder.disabled = true;
+      select.appendChild(placeholder);
       otherActive.forEach(function (p) {
         const opt = document.createElement('option');
         opt.value = p.id;
         opt.textContent = p.name + (p.seat ? ' (Seat ' + p.seat + ')' : '');
         select.appendChild(opt);
       });
-      const noneOpt = document.createElement('option');
-      noneOpt.value = '';
-      noneOpt.textContent = '— No bounty / Unassigned —';
       select.appendChild(noneOpt);
+      select.value = '';
     }
 
     const rebuyChk = document.getElementById('chk-ko-immediate-rebuy');
@@ -637,25 +688,13 @@
     Util.openModal('modal-ko');
   }
 
-  function renderLiveSchedulePreview() {
-    const state = Store.state;
-    const cfg = state.config;
-    const tl = cfg.timeline;
-    const curIdx = state.timer.currentIndex;
-    const showAnte = cfg.mode !== 'quick' && !!cfg.anteEnabled;
-
-    const table = document.getElementById('live-schedule-table');
-    const tbody = document.getElementById('live-schedule-body');
-    const summaryEl = document.getElementById('live-schedule-summary');
-
-    table.classList.toggle('hide-ante', !showAnte);
-    tbody.innerHTML = '';
-
+  // Summary line and problem list above the in-game schedule editor
+  function renderLiveScheduleSummary() {
+    const tl = Store.state.config.timeline;
     const levels = tl.filter(function (x) { return x.type === 'level'; });
     const breaks = tl.filter(function (x) { return x.type === 'break'; });
     const hasUnlimited = levels.some(function (l) { return l.unlimited; });
-    const plannedMs = Store.getTotalPlannedMs(tl);
-
+    const summaryEl = document.getElementById('live-schedule-summary');
     if (summaryEl) {
       summaryEl.textContent =
         levels.length +
@@ -666,62 +705,64 @@
         (breaks.length === 1 ? ' break' : ' breaks') +
         ' • ' +
         (hasUnlimited ? 'Until final level: ' : 'Total planned: ') +
-        Util.formatDurationHuman(plannedMs);
+        Util.formatDurationHuman(Store.getTotalPlannedMs(tl));
     }
 
-    tl.forEach(function (item, idx) {
-      const tr = document.createElement('tr');
-      if (item.type === 'break') tr.classList.add('break-row');
-      if (idx === curIdx) tr.classList.add('current-live-row');
-      else if (idx < curIdx) tr.classList.add('completed-live-row');
+    const issues = Blindson.State.validateTimeline(tl);
+    const listEl = document.getElementById('live-schedule-issues');
+    if (listEl) {
+      listEl.innerHTML = '';
+      issues.forEach(function (issue) {
+        const li = document.createElement('li');
+        li.textContent = '⚠ ' + issue.message;
+        listEl.appendChild(li);
+      });
+      listEl.classList.toggle('hidden', issues.length === 0);
+    }
+    const bad = {};
+    issues.forEach(function (issue) { bad[issue.index] = true; });
+    const tbody = document.getElementById('live-schedule-body');
+    if (tbody) {
+      Array.prototype.forEach.call(tbody.rows, function (tr, idx) {
+        tr.classList.toggle('row-invalid', !!bad[idx]);
+      });
+    }
+  }
 
-      const statusHtml =
-        idx < curIdx
-          ? '<span class="muted small">✓ Done</span>'
-          : idx === curIdx
-          ? '<span class="badge">▶ Current</span>'
-          : '<span class="muted small">Upcoming</span>';
+  function applyLiveScheduleEdit(timeline, rerender) {
+    const res = Timer.applyScheduleEdit(timeline);
+    if (res.advanced) {
+      Util.toast('Overtime ended: playing on to the next row');
+    }
+    if (rerender || res.advanced) {
+      renderLiveSchedulePreview();
+    } else {
+      renderLiveScheduleSummary();
+    }
+  }
 
-      if (item.type === 'level') {
-        const durText = item.unlimited ? 'No limit (Overtime)' : item.durationMin + ' min';
-        tr.innerHTML =
-          '<td><span class="badge">L' +
-          item.levelNumber +
-          '</span></td>' +
-          '<td><strong>' +
-          Util.formatNumber(item.sb) +
-          ' / ' +
-          Util.formatNumber(item.bb) +
-          '</strong></td>' +
-          '<td class="col-ante">' +
-          (item.ante > 0 ? Util.formatNumber(item.ante) : '—') +
-          '</td>' +
-          '<td>' +
-          durText +
-          '</td>' +
-          '<td>' +
-          statusHtml +
-          '</td>';
-      } else {
-        const notePart = item.note ? ' <span class="muted">— ' + Util.escapeHtml(item.note) + '</span>' : '';
-        tr.innerHTML =
-          '<td><span class="badge badge-break">BREAK</span></td>' +
-          '<td><strong>' +
-          Util.escapeHtml(item.label || 'Break') +
-          '</strong>' +
-          notePart +
-          '</td>' +
-          '<td class="col-ante">—</td>' +
-          '<td>' +
-          item.durationMin +
-          ' min</td>' +
-          '<td>' +
-          statusHtml +
-          '</td>';
+  // The schedule editor in the game: upcoming rows editable, played/current locked
+  function renderLiveSchedulePreview() {
+    const state = Store.state;
+    const cfg = state.config;
+    const curIdx = state.timer.currentIndex;
+    Blindson.UISetup.renderScheduleTable(
+      document.getElementById('live-schedule-body'),
+      document.getElementById('live-schedule-table'),
+      cfg.timeline,
+      {
+        anteEnabled: cfg.mode !== 'quick' && !!cfg.anteEnabled,
+        currentIndex: curIdx,
+        lockedThrough: curIdx,
+        getTimeline: function () {
+          return Store.state.config.timeline;
+        },
+        onChange: function (rerender) {
+          applyLiveScheduleEdit(Store.state.config.timeline, rerender);
+        },
       }
-
-      tbody.appendChild(tr);
-    });
+    );
+    renderLiveScheduleSummary();
   }
 
   function openLiveScheduleModal() {
@@ -793,6 +834,7 @@
     const previousCheckups = Store.getOrderedStackCheckups(Store.state.timer.currentIndex);
     const existingCurrent = Store.getStackCheckup(current.id);
     const savedStacks = (existingCurrent && existingCurrent.stacks) || {};
+    const draft = stackDrafts[current.id] || null;
 
     document.getElementById('stack-checkup-title').textContent =
       '📊 Stack Checkup — ' + breakLabel;
@@ -851,12 +893,24 @@
       inp.className = 'input input-sm stack-check-input';
       inp.setAttribute('data-player-id', p.id);
       inp.placeholder = '0';
-      if (Object.prototype.hasOwnProperty.call(savedStacks, p.id)) {
+      if (draft && Object.prototype.hasOwnProperty.call(draft, p.id)) {
+        inp.value = draft[p.id];
+      } else if (Object.prototype.hasOwnProperty.call(savedStacks, p.id)) {
         inp.value = String(savedStacks[p.id]);
       }
 
       Util.attachNumericGuard(inp);
-      inp.addEventListener('input', updateStackCheckupSummary);
+      inp.addEventListener('input', function () {
+        const breakId = current.id;
+        if (!stackDrafts[breakId]) {
+          stackDrafts[breakId] = {};
+          inputList.forEach(function (other) {
+            stackDrafts[breakId][other.getAttribute('data-player-id')] = other.value;
+          });
+        }
+        stackDrafts[breakId][p.id] = inp.value;
+        updateStackCheckupSummary();
+      });
       inputTd.appendChild(inp);
       tr.appendChild(inputTd);
       tbody.appendChild(tr);
@@ -878,6 +932,9 @@
 
     updateStackCheckupSummary();
     Util.openModal('modal-stack-checkup');
+    if (draft) {
+      Util.toast('Restored your unsaved entries. Press Save to record them.');
+    }
     if (inputList.length > 0) {
       setTimeout(function () {
         inputList[0].focus();
@@ -904,6 +961,7 @@
       (activeStackBreakItem.label || '').trim() ||
       'Break ' + (activeStackBreakItem.breakNumber || '');
     Store.saveStackCheckup(activeStackBreakItem, stacks);
+    delete stackDrafts[activeStackBreakItem.id];
     activeStackBreakItem = null;
     Util.closeModal('modal-stack-checkup');
     Util.toast('Saved stack checkup for ' + breakLabel);
@@ -1218,11 +1276,20 @@
 
     // Live schedule preview modal (read-only)
     document.getElementById('btn-game-edit').addEventListener('click', openLiveScheduleModal);
+    document.getElementById('btn-live-add-level').addEventListener('click', function () {
+      applyLiveScheduleEdit(Blindson.State.appendLevel(Store.state.config.timeline), true);
+    });
 
     // Confirm KO
     document.getElementById('btn-confirm-ko').addEventListener('click', function () {
       if (!koVictimId) return;
-      const killerId = document.getElementById('select-ko-killer').value || null;
+      const killerSelect = document.getElementById('select-ko-killer');
+      if (!killerSelect.value) {
+        Util.toast('Choose who knocked them out (or "No one").');
+        killerSelect.focus();
+        return;
+      }
+      const killerId = killerSelect.value === KO_NO_KILLER ? null : killerSelect.value;
       const immediateRebuy = document.getElementById('chk-ko-immediate-rebuy').checked;
       const victim = Store.state.players.find(function (p) { return p.id === koVictimId; });
       const killer = killerId
@@ -1332,6 +1399,58 @@
       }
     });
 
+    // The clock doesn't tick while paused, but each paused minute moves the planned
+    // end a minute later: keep its wall-clock time current.
+    setInterval(function () {
+      const gameView = document.getElementById('view-game');
+      if (Store.state.status !== 'paused' || !gameView || !gameView.classList.contains('active')) {
+        return;
+      }
+      renderPlannedEnd();
+    }, 1000);
+
+    // Coming back to a tab that was hidden while the clock ran: explain, once, that
+    // sounds can be late in background tabs (the clock itself stays exact)
+    let hiddenWhileRunning = false;
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible') {
+        hiddenWhileRunning = Store.state.status === 'running';
+        return;
+      }
+      if (hiddenWhileRunning && Store.state.status === 'running') {
+        showTipOnce(
+          'background_tab',
+          'Tip: keep this tab visible during play. Browsers slow down background tabs, ' +
+            'so level-change sounds can be up to a minute late (the clock itself stays exact).'
+        );
+      }
+      hiddenWhileRunning = false;
+    });
+
+    // First time each problem appears, say so (the top bar badge stays while it lasts)
+    let toldSaveFailed = false;
+    let toldWakeProblem = false;
+    Store.subscribe(function (_state, reason) {
+      if (reason === 'save_status') {
+        if (Store.saveFailed && !toldSaveFailed) {
+          toldSaveFailed = true;
+          Util.toast(
+            '⚠ This browser is not saving the game (storage full or blocked). ' +
+              'It keeps running, but a reload would lose it.',
+            10000
+          );
+        }
+        renderStatusWarnings();
+      } else if (reason === 'wake_lock_status') {
+        const problem = Timer.getScreenAwakeProblem();
+        if (problem && !toldWakeProblem) {
+          toldWakeProblem = true;
+          Util.toast('🔅 ' + WAKE_PROBLEM_TEXT[problem], 10000);
+        }
+        renderStatusWarnings();
+      }
+    });
+
     // Subscribe to state ticks & changes
     Store.subscribe(function (_state, reason) {
       const gameView = document.getElementById('view-game');
@@ -1340,7 +1459,8 @@
       if (reason !== 'tick') {
         renderTournamentPanel();
         const schedModal = document.getElementById('modal-schedule');
-        if (schedModal && !schedModal.classList.contains('hidden')) {
+        // The editor redraws itself after its own edits (keeps focus while typing)
+        if (reason !== 'schedule_edit' && schedModal && !schedModal.classList.contains('hidden')) {
           renderLiveSchedulePreview();
         }
       }

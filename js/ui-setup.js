@@ -22,7 +22,11 @@
 
   function formatMoney(amount) {
     const val = Math.round((Number(amount) || 0) * 100) / 100;
-    return Number.isInteger(val) ? val.toLocaleString() : val.toFixed(2);
+    const digits = Number.isInteger(val) ? 0 : 2;
+    return val.toLocaleString(undefined, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
   }
 
   function formatClockMs(ms, ceilMode) {
@@ -62,7 +66,7 @@
     return n + (s[(v - 20) % 10] || s[v] || s[0]);
   }
 
-  function toast(message) {
+  function toast(message, durationMs) {
     const container = document.getElementById('toast-container');
     if (!container) return;
     const el = document.createElement('div');
@@ -75,7 +79,7 @@
       setTimeout(function () {
         if (el.parentNode) el.parentNode.removeChild(el);
       }, 260);
-    }, 3200);
+    }, durationMs > 0 ? durationMs : 3200);
   }
 
   function openModal(id) {
@@ -179,9 +183,13 @@
       }
       return { clean: out, hadInvalid: out !== str };
     }
-    // Integer digits only; if pasted as a decimal like "550.75", keep integer part "550"
+    // Integer digits only. Pasted digit groups like "10,000", "1.000" or "10 000" are
+    // thousands separators; a decimal like "550.75" keeps its integer part "550".
     let clean;
-    if (/^\s*\d+[.,]\d+\s*$/.test(str)) {
+    if (/^\s*\d{1,3}(?:([.,\u00A0\u202F ])\d{3})(?:\1\d{3})*\s*$/.test(str)) {
+      // Valid number, just reformatted: no error sign
+      return { clean: str.replace(/[^0-9]/g, ''), hadInvalid: false, reformatted: true };
+    } else if (/^\s*\d+[.,]\d+\s*$/.test(str)) {
       clean = str.trim().split(/[.,]/)[0].replace(/[^0-9]/g, '');
     } else {
       clean = str.replace(/[^0-9]/g, '');
@@ -232,7 +240,10 @@
 
     inputEl.addEventListener('input', function () {
       const res = sanitizeNumericString(inputEl.value, allowDecimal, allowSlash);
-      if (res.hadInvalid) {
+      if (res.reformatted) {
+        inputEl.value = res.clean;
+        clearNumericError(inputEl);
+      } else if (res.hadInvalid) {
         inputEl.value = res.clean;
         showNumericError(inputEl, msg);
       } else {
@@ -267,9 +278,20 @@
     const opts = options || {};
     const anteEnabled = !!opts.anteEnabled;
     const highlightIndex = typeof opts.currentIndex === 'number' ? opts.currentIndex : -1;
+    // Rows up to this index (played and current, during a game) are read-only, and
+    // nothing can be moved above them
+    const lockedThrough = typeof opts.lockedThrough === 'number' ? opts.lockedThrough : -1;
 
     table.classList.toggle('hide-ante', !anteEnabled);
     tbody.innerHTML = '';
+
+    // The owner may replace the timeline (and its row objects) after any change, e.g.
+    // by normalizing it, while these rows stay on screen. Handlers therefore always
+    // find their row by id in the live timeline instead of keeping the object they
+    // were rendered from; otherwise later edits would land on discarded copies.
+    function liveTimeline() {
+      return opts.getTimeline ? opts.getTimeline() : timeline;
+    }
 
     // Find last level index so only last level gets the "No limit" checkbox
     let lastLevelIdx = -1;
@@ -278,6 +300,14 @@
     }
 
     timeline.forEach(function (item, idx) {
+      const itemId = item.id;
+      function liveIndex() {
+        const tl = liveTimeline();
+        for (let i = 0; i < tl.length; i++) {
+          if (tl[i].id === itemId) return i;
+        }
+        return -1;
+      }
       const tr = document.createElement('tr');
       if (item.type === 'break') tr.classList.add('break-row');
       if (idx === highlightIndex) tr.classList.add('current-live-row');
@@ -356,6 +386,22 @@
           '</div></td>';
       }
 
+      if (idx <= lockedThrough) {
+        tr.classList.add('locked-row');
+        if (idx < lockedThrough) tr.classList.add('completed-live-row');
+        tr.querySelectorAll('input').forEach(function (inp) {
+          inp.disabled = true;
+        });
+        tr.querySelectorAll('button[data-act]').forEach(function (btn) {
+          // A break can still be inserted right after the current level
+          if (btn.getAttribute('data-act') === 'insert-break' && idx === lockedThrough) return;
+          btn.disabled = true;
+        });
+      } else if (lockedThrough >= 0 && idx === lockedThrough + 1) {
+        const upBtn = tr.querySelector('button[data-act="up"]');
+        if (upBtn) upBtn.disabled = true;
+      }
+
       // Bind inputs
       tr.querySelectorAll('input').forEach(function (inp) {
         const field = inp.getAttribute('data-field');
@@ -371,26 +417,29 @@
           });
         }
         inp.addEventListener('change', function () {
+          const pos = liveIndex();
+          if (pos === -1) return;
+          const cur = liveTimeline()[pos];
           if (field === 'unlimited') {
-            item.unlimited = inp.checked;
-            if (!item.unlimited && (!item.durationMin || item.durationMin < 1)) {
-              item.durationMin = 15;
+            cur.unlimited = inp.checked;
+            if (!cur.unlimited && (!cur.durationMin || cur.durationMin < 1)) {
+              cur.durationMin = 15;
             }
             if (opts.onChange) opts.onChange(true);
             return;
           }
           if (field === 'label') {
             const cleanLabel = Defaults.sanitizeText(inp.value, Defaults.TEXT_LIMITS.breakLabel, 'text');
-            item.label = cleanLabel || 'Break ' + (item.breakNumber || 1);
-            inp.value = item.label;
+            cur.label = cleanLabel || 'Break ' + (cur.breakNumber || 1);
+            inp.value = cur.label;
           } else if (field === 'note') {
-            item.note = Defaults.sanitizeText(inp.value, Defaults.TEXT_LIMITS.breakNote, 'text');
-            inp.value = item.note;
+            cur.note = Defaults.sanitizeText(inp.value, Defaults.TEXT_LIMITS.breakNote, 'text');
+            inp.value = cur.note;
           } else {
             const minVal = field === 'durationMin' ? 1 : 0;
             const parsed = parseInt(inp.value, 10);
-            item[field] = Math.max(minVal, isFinite(parsed) ? parsed : minVal);
-            inp.value = String(item[field]);
+            cur[field] = Math.max(minVal, isFinite(parsed) ? parsed : minVal);
+            inp.value = String(cur[field]);
           }
           if (opts.onChange) opts.onChange(false);
         });
@@ -400,27 +449,30 @@
       tr.querySelectorAll('button[data-act]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           const act = btn.getAttribute('data-act');
-          if (act === 'up' && idx > 0) {
-            const tmp = timeline[idx - 1];
-            timeline[idx - 1] = timeline[idx];
-            timeline[idx] = tmp;
+          const tl = liveTimeline();
+          const pos = liveIndex();
+          if (pos === -1) return;
+          if (act === 'up' && pos > 0) {
+            const tmp = tl[pos - 1];
+            tl[pos - 1] = tl[pos];
+            tl[pos] = tmp;
             if (opts.onChange) opts.onChange(true);
-          } else if (act === 'down' && idx < timeline.length - 1) {
-            const tmp = timeline[idx + 1];
-            timeline[idx + 1] = timeline[idx];
-            timeline[idx] = tmp;
+          } else if (act === 'down' && pos < tl.length - 1) {
+            const tmp = tl[pos + 1];
+            tl[pos + 1] = tl[pos];
+            tl[pos] = tmp;
             if (opts.onChange) opts.onChange(true);
           } else if (act === 'del') {
-            timeline.splice(idx, 1);
+            tl.splice(pos, 1);
             if (opts.onChange) opts.onChange(true);
           } else if (act === 'insert-break') {
-            const existingBreaks = timeline.filter(function (x) {
+            const existingBreaks = tl.filter(function (x) {
               return x.type === 'break';
             });
             const usedNotes = existingBreaks.map(function (b) {
               return b.note || '';
             });
-            timeline.splice(idx + 1, 0, {
+            tl.splice(pos + 1, 0, {
               id: Defaults.uid('brk'),
               type: 'break',
               label: 'Break ' + (existingBreaks.length + 1),
@@ -438,6 +490,7 @@
 
   // ==================== SETUP VIEW CONTROLLER ====================
   let rebuySyncedWithBuyIn = true;
+  let rebuyStackSyncedWithStart = true;
 
   function renderTimelineSummary() {
     const tl = Store.state.config.timeline;
@@ -455,6 +508,32 @@
       (hasUnlimited ? 'Until final level: ' : 'Total planned: ') + formatDurationHuman(plannedMs),
     ];
     summaryEl.textContent = parts.join(' • ');
+    renderTimelineIssues();
+  }
+
+  // Highlight rows that make the schedule unplayable and list the problems
+  function renderTimelineIssues() {
+    const issues = Blindson.State.validateTimeline(Store.state.config.timeline);
+    const listEl = document.getElementById('setup-timeline-issues');
+    if (listEl) {
+      listEl.innerHTML = '';
+      issues.forEach(function (issue) {
+        const li = document.createElement('li');
+        li.textContent = '⚠ ' + issue.message;
+        listEl.appendChild(li);
+      });
+      listEl.classList.toggle('hidden', issues.length === 0);
+    }
+    const badRows = {};
+    issues.forEach(function (issue) {
+      badRows[issue.index] = true;
+    });
+    const tbody = document.getElementById('setup-schedule-body');
+    if (tbody) {
+      Array.prototype.forEach.call(tbody.rows, function (tr, idx) {
+        tr.classList.toggle('row-invalid', !!badRows[idx]);
+      });
+    }
   }
 
   function renderPresetsDropdown() {
@@ -527,6 +606,7 @@
 
     if (countEl) countEl.textContent = String(players.length);
     renderSetupDealerControls();
+    refreshSetupPayoutPreview();
     if (!list) return;
 
     list.innerHTML = '';
@@ -584,6 +664,83 @@
     hintEl.classList.remove('hidden');
   }
 
+  // ---- Planned prize payouts ----
+  let setupRulesEditor = null;
+
+  // The payout in settings, with one concrete rule per paid place
+  function getSetupPayout() {
+    const cfg = Store.state.config;
+    if (!cfg.payout || typeof cfg.payout !== 'object') {
+      cfg.payout = Blindson.State.sanitizePayout(null);
+    }
+    const payout = cfg.payout;
+    if (!Array.isArray(payout.rules) || payout.rules.length !== payout.paidPlaces) {
+      payout.rules = Blindson.Prizes.createPresetRules(payout.paidPlaces, 'standard');
+    }
+    return payout;
+  }
+
+  // Players x buy-in: what the pool will be without rebuys
+  function getEstimatedPool() {
+    const cfg = Store.state.config;
+    return (Store.state.players || []).length * Math.max(0, Number(cfg.buyIn) || 0);
+  }
+
+  function renderPayoutPoolNote() {
+    const note = document.getElementById('setup-payout-pool-note');
+    if (!note) return;
+    const count = (Store.state.players || []).length;
+    const pool = getEstimatedPool();
+    note.textContent =
+      pool > 0
+        ? 'Estimated pool: ' +
+          formatMoney(pool) +
+          ' (' + count + (count === 1 ? ' player' : ' players') + ' × ' +
+          formatMoney(Store.state.config.buyIn) + ', before rebuys)'
+        : 'Shares of the prize pool; amounts appear once players and buy-in are set';
+  }
+
+  function renderPayoutWarning() {
+    const el = document.getElementById('setup-payout-warning');
+    if (!el) return;
+    const msgs = Blindson.Prizes.planWarnings(
+      getSetupPayout(),
+      (Store.state.players || []).length,
+      getEstimatedPool()
+    );
+    el.textContent = msgs.length ? '⚠ ' + msgs.join(' ') : '';
+    el.classList.toggle('hidden', msgs.length === 0);
+  }
+
+  function renderSetupPayout() {
+    const list = document.getElementById('setup-rules-list');
+    if (!list || !Blindson.UIFinish) return;
+    const payout = getSetupPayout();
+    document.getElementById('input-setup-paid-places').value = String(payout.paidPlaces);
+    document.getElementById('select-setup-rounding').value = String(payout.roundingStep);
+    if (!setupRulesEditor) {
+      setupRulesEditor = Blindson.UIFinish.createRulesEditor({
+        listEl: list,
+        statusEl: document.getElementById('setup-rules-status'),
+        getRules: function () { return getSetupPayout().rules; },
+        getPool: getEstimatedPool,
+        getRoundingStep: function () { return getSetupPayout().roundingStep; },
+        onChange: renderPayoutWarning,
+      });
+    }
+    renderPayoutPoolNote();
+    setupRulesEditor.render();
+    renderPayoutWarning();
+  }
+
+  // Players or buy-in changed: only the amounts move
+  function refreshSetupPayoutPreview() {
+    if (!setupRulesEditor) return;
+    renderPayoutPoolNote();
+    setupRulesEditor.refresh();
+    renderPayoutWarning();
+  }
+
   function renderSetupView() {
     const cfg = Store.state.config;
     const isQuick = cfg.mode === 'quick';
@@ -607,13 +764,13 @@
     document.getElementById('chk-bounty-enabled').checked = showBounty;
 
     const bountyField = document.getElementById('field-bounty-value');
-    const startStackField = document.getElementById('field-starting-stack');
     if (bountyField) bountyField.classList.toggle('hidden', !showBounty);
-    if (startStackField) startStackField.classList.toggle('full', !showBounty);
 
     // Tournament fields
     document.getElementById('input-game-name').value = cfg.name || '';
     document.getElementById('input-starting-stack').value = cfg.startingStack;
+    document.getElementById('input-rebuy-stack').value = cfg.rebuyStack;
+    rebuyStackSyncedWithStart = cfg.rebuyStack === cfg.startingStack;
     document.getElementById('input-buyin').value = cfg.buyIn;
     document.getElementById('input-rebuy-cost').value = cfg.rebuyCost;
     document.getElementById('input-bounty-value').value = cfg.bountyValue;
@@ -628,7 +785,11 @@
     const table = document.getElementById('setup-schedule-table');
     renderScheduleTable(tbody, table, cfg.timeline, {
       anteEnabled: showAnte,
+      getTimeline: function () {
+        return Store.state.config.timeline;
+      },
       onChange: function (rerender) {
+        const cfg = Store.state.config;
         cfg.timeline = Blindson.State.normalizeTimeline(cfg.timeline);
         if (rerender) {
           renderSetupView();
@@ -640,6 +801,7 @@
 
     renderTimelineSummary();
     renderSetupPlayers();
+    renderSetupPayout();
   }
 
   function addPlayersFromInput() {
@@ -706,7 +868,33 @@
     inp.focus();
   }
 
+  // e.g. "Friday Night!" -> blindson-friday-night.json
+  function exportFileName(name) {
+    const slug = String(name || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+    return 'blindson-' + (slug || 'tournament') + '.json';
+  }
+
+  // Save the unfinished setup after the current event's handlers have run
+  let draftSavePending = false;
+  function scheduleSetupDraftSave() {
+    if (draftSavePending) return;
+    draftSavePending = true;
+    setTimeout(function () {
+      draftSavePending = false;
+      Store.saveSetupDraft();
+    }, 0);
+  }
+
   function initSetupUI() {
+    const setupView = document.getElementById('view-setup');
+    ['input', 'change', 'click'].forEach(function (type) {
+      setupView.addEventListener(type, scheduleSetupDraftSave);
+    });
+
     // Mode switcher pills
     document.getElementById('btn-switch-quick').addEventListener('click', function () {
       Store.state.config.mode = 'quick';
@@ -733,33 +921,61 @@
 
     // Add Level
     document.getElementById('btn-add-level').addEventListener('click', function () {
-      const tl = Store.state.config.timeline;
-      let lastLevel = null;
-      for (let i = tl.length - 1; i >= 0; i--) {
-        if (tl[i].type === 'level') {
-          lastLevel = tl[i];
-          break;
-        }
-      }
-      const nextSb = lastLevel ? lastLevel.sb * 2 : 5;
-      const nextBb = lastLevel ? lastLevel.bb * 2 : 10;
-      const nextAnte = lastLevel && lastLevel.ante > 0 ? lastLevel.ante * 2 : 0;
-      const wasUnlimited = lastLevel ? !!lastLevel.unlimited : false;
-      if (lastLevel && lastLevel.unlimited) {
-        lastLevel.unlimited = false;
-        lastLevel.durationMin = 15;
-      }
-      tl.push({
-        id: Defaults.uid('lvl'),
-        type: 'level',
-        sb: nextSb,
-        bb: nextBb,
-        ante: nextAnte,
-        durationMin: wasUnlimited ? 0 : 15,
-        unlimited: wasUnlimited,
-      });
-      Store.state.config.timeline = Blindson.State.normalizeTimeline(tl);
+      Store.state.config.timeline = Blindson.State.appendLevel(Store.state.config.timeline);
       renderSetupView();
+    });
+
+    // Planned prize payouts
+    const paidPlacesInp = document.getElementById('input-setup-paid-places');
+    attachNumericGuard(paidPlacesInp);
+    paidPlacesInp.addEventListener('change', function () {
+      const payout = getSetupPayout();
+      const maxPlaces = Blindson.State.MAX_PAID_PLACES;
+      const next = Math.min(maxPlaces, Math.max(1, parseInt(paidPlacesInp.value, 10) || 1));
+      if (next !== payout.paidPlaces) {
+        payout.paidPlaces = next;
+        payout.rules = Blindson.Prizes.createPresetRules(next, 'standard');
+      }
+      renderSetupPayout();
+    });
+    document.getElementById('select-setup-rounding').addEventListener('change', function (e) {
+      getSetupPayout().roundingStep = Number(e.target.value) || 0;
+      renderSetupPayout();
+    });
+    document.querySelectorAll('[data-setup-split-preset]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const payout = getSetupPayout();
+        payout.rules = Blindson.Prizes.createPresetRules(
+          payout.paidPlaces,
+          btn.getAttribute('data-setup-split-preset')
+        );
+        renderSetupPayout();
+      });
+    });
+
+    // Fill every level with the same time
+    const fillInp = document.getElementById('input-fill-duration');
+    attachNumericGuard(fillInp);
+    function fillAllLevels() {
+      const maxDur = Defaults.TEXT_LIMITS.maxDurationMin || 1440;
+      const minutes = parseInt(fillInp.value, 10);
+      const filled = Blindson.State.fillLevelDurations(Store.state.config.timeline, minutes);
+      if (!filled) {
+        toast('Enter level time in minutes (1–' + maxDur + ')');
+        fillInp.focus();
+        return;
+      }
+      Store.state.config.timeline = filled;
+      renderSetupView();
+      const count = filled.filter(function (x) { return x.type === 'level'; }).length;
+      toast('All ' + count + ' levels set to ' + minutes + ' min');
+    }
+    document.getElementById('btn-fill-duration').addEventListener('click', fillAllLevels);
+    fillInp.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        fillAllLevels();
+      }
     });
 
     // Add Break
@@ -767,8 +983,19 @@
       const tl = Store.state.config.timeline;
       const existingBreaks = tl.filter(function (x) { return x.type === 'break'; });
       const usedNotes = existingBreaks.map(function (b) { return b.note || ''; });
-      // Insert right before the last level if there's more than 1 item, else at end
-      const insertIdx = Math.max(0, tl.length - 1);
+      // Insert right before the final level, so the schedule never ends on a break
+      let lastLevelIdx = -1;
+      for (let i = tl.length - 1; i >= 0; i--) {
+        if (tl[i].type === 'level') {
+          lastLevelIdx = i;
+          break;
+        }
+      }
+      if (lastLevelIdx <= 0) {
+        toast('Add another level first: a break goes between two levels.');
+        return;
+      }
+      const insertIdx = lastLevelIdx;
       tl.splice(insertIdx, 0, {
         id: Defaults.uid('brk'),
         type: 'break',
@@ -816,6 +1043,10 @@
         return;
       }
       const saved = Store.saveCustomPreset(name, Store.state.config.timeline);
+      if (!saved) {
+        toast('⚠ This browser refused to save the preset (storage full or blocked)', 6000);
+        return;
+      }
       closeModal('modal-save-preset');
       renderPresetsDropdown();
       document.getElementById('select-preset').value = saved.id;
@@ -857,7 +1088,10 @@
       const sel = document.getElementById('select-preset');
       const id = sel.value;
       if (!id) return;
-      Store.deleteCustomPreset(id);
+      if (!Store.deleteCustomPreset(id)) {
+        toast('⚠ This browser refused the change (storage blocked)', 6000);
+        return;
+      }
       sel.value = '';
       renderPresetsDropdown();
       toast('Preset deleted');
@@ -865,21 +1099,17 @@
 
     // JSON Export / Import
     document.getElementById('btn-export-json').addEventListener('click', function () {
-      const payload = {
-        name: Store.state.config.name,
-        anteEnabled: Store.state.config.anteEnabled,
-        timeline: Store.state.config.timeline,
-      };
+      const payload = Blindson.State.buildSetupExport(Store.state);
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'blindson-structure.json';
+      a.download = exportFileName(Store.state.config.name);
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      toast('Exported blind structure JSON');
+      toast('Exported tournament setup');
     });
 
     document.getElementById('input-import-json').addEventListener('change', function (e) {
@@ -898,20 +1128,17 @@
             throw new Error('Import file is too large');
           }
           const parsed = JSON.parse(reader.result);
-          const validated = Blindson.State.validateImportedSchedule(parsed);
+          const validated = Blindson.State.validateImportedSetup(parsed);
           if (!validated.ok) {
-            toast(validated.error || 'Invalid JSON structure file');
+            toast(validated.error || 'Invalid tournament file');
             e.target.value = '';
             return;
           }
-          Store.state.config.timeline = validated.timeline;
-          if (typeof validated.anteEnabled === 'boolean') {
-            Store.state.config.anteEnabled = validated.anteEnabled;
-          }
+          Store.applyImportedSetup(validated); // also replaces the stored setup
           renderSetupView();
-          toast('Imported blind structure!');
+          toast('Imported tournament (' + validated.players.length + ' players)');
         } catch (err) {
-          toast('Invalid JSON structure file');
+          toast('Invalid tournament file');
         }
         e.target.value = '';
       };
@@ -946,16 +1173,30 @@
     });
 
     const startStackInp = document.getElementById('input-starting-stack');
+    const rebuyStackInp = document.getElementById('input-rebuy-stack');
     const buyInInp = document.getElementById('input-buyin');
     const rebuyInp = document.getElementById('input-rebuy-cost');
     const bountyInp = document.getElementById('input-bounty-value');
 
-    [startStackInp, buyInInp, rebuyInp, bountyInp].forEach(function (el) {
+    [startStackInp, rebuyStackInp, buyInInp, rebuyInp, bountyInp].forEach(function (el) {
       attachNumericGuard(el);
     });
 
     startStackInp.addEventListener('input', function (e) {
-      Store.state.config.startingStack = Math.max(0, parseInt(e.target.value, 10) || 0);
+      const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+      Store.state.config.startingStack = val;
+      if (rebuyStackSyncedWithStart) {
+        Store.state.config.rebuyStack = val;
+        rebuyStackInp.value = String(val);
+      }
+    });
+    rebuyStackInp.addEventListener('input', function (e) {
+      const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+      Store.state.config.rebuyStack = val;
+      rebuyStackSyncedWithStart = val === Store.state.config.startingStack;
+    });
+    rebuyStackInp.addEventListener('blur', function () {
+      rebuyStackInp.value = String(Store.state.config.rebuyStack);
     });
     startStackInp.addEventListener('blur', function () {
       startStackInp.value = String(Store.state.config.startingStack);
@@ -969,6 +1210,7 @@
         rebuyInp.value = String(val);
         renderProgressiveRebuyHint();
       }
+      refreshSetupPayoutPreview();
     });
     buyInInp.addEventListener('blur', function () {
       buyInInp.value = String(Store.state.config.buyIn);

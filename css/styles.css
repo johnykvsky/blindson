@@ -771,7 +771,21 @@ input[type="number"] {
 .schedule-quick-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+}
+
+.schedule-fill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 6px;
+  margin-right: 2px;
+  border-right: 1px solid var(--border);
+}
+
+.schedule-fill .input-fill-duration {
+  width: 56px;
 }
 
 .table-wrap {
@@ -829,6 +843,19 @@ input[type="number"] {
 
 .schedule-table tr.completed-live-row {
   opacity: 0.5;
+}
+
+/* In-game schedule editor: played and current rows can't be edited */
+.schedule-table tr.locked-row input:disabled {
+  cursor: not-allowed;
+}
+
+.live-schedule-hint {
+  margin: 0 0 10px;
+}
+
+#modal-schedule .timeline-issues {
+  margin: 0 0 10px;
 }
 
 .schedule-preview-table td {
@@ -1220,6 +1247,26 @@ input[type="number"] {
 .game-title {
   font-weight: 700;
   font-size: 0.98rem;
+}
+
+/* Problems the host must know about: not saving, screen may sleep */
+.status-warning {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  cursor: help;
+}
+
+[data-theme="light"] .status-warning {
+  color: #92400e;
+  background: rgba(245, 158, 11, 0.16);
 }
 
 .meta-pill {
@@ -1855,6 +1902,39 @@ input[type="number"] {
   border-radius: var(--radius-sm);
 }
 
+/* Planned payouts in the narrow setup column */
+.payout-settings {
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.payout-settings .input-num {
+  width: 64px;
+}
+
+#setup-payout-panel .finish-rules-list {
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+#setup-rules-list .rule-row {
+  grid-template-columns: 36px minmax(0, 1fr) 76px 58px;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+#setup-rules-list .rule-row select,
+#setup-rules-list .rule-row input {
+  width: 100%;
+  min-width: 0;
+}
+
+#setup-payout-panel .split-status {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  font-size: 0.84rem;
+}
+
 .rule-preview {
   text-align: right;
   font-weight: 700;
@@ -2302,6 +2382,13 @@ input[type="number"] {
   .schedule-quick-actions .btn {
     flex: 1 1 auto;
     min-height: 36px;
+  }
+
+  .schedule-fill {
+    flex: 1 1 100%;
+    border-right: 0;
+    padding-right: 0;
+    margin-right: 0;
   }
 
   /* Transform editable schedule table into zero-overflow stacked cards on mobile */
@@ -3050,4 +3137,25 @@ input[type="number"] {
     margin-left: 0;
     flex: 1 1 auto;
   }
+}
+
+/* ---- Schedule validation (setup) ---- */
+.timeline-issues {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  color: var(--danger-text);
+  font-size: 0.85rem;
+}
+
+.timeline-issues li + li {
+  margin-top: 2px;
+}
+
+tr.row-invalid > td {
+  box-shadow: inset 0 0 0 9999px color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+tr.row-invalid > td:first-child {
+  border-left: 3px solid var(--danger);
 }

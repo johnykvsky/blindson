@@ -39,7 +39,7 @@
 
         <div id="resume-banner" class="resume-card hidden">
           <div class="resume-info">
-            <span class="badge badge-gold">Unfinished Game Found</span>
+            <span id="resume-badge" class="badge badge-gold">Unfinished Game Found</span>
             <h3 id="resume-title">Home Poker Night</h3>
             <p id="resume-meta" class="muted"></p>
           </div>
@@ -77,7 +77,7 @@
           </div>
           <div class="home-footer-meta">
             <span class="muted">Works 100% offline • Auto-saves progress</span>
-            <span id="app-version" class="app-version" aria-label="Application version">v0.0.5</span>
+            <span id="app-version" class="app-version" aria-label="Application version">v0.1.0</span>
           </div>
         </footer>
       </div>
@@ -97,6 +97,7 @@
         <div class="setup-header-right">
           <button type="button" id="btn-setup-theme" class="btn btn-ghost btn-sm theme-toggle-btn" data-theme-toggle data-theme-label="short" title="Theme: Auto — click to switch" aria-label="Theme: Auto">🌓 Auto</button>
           <button id="btn-setup-sound-test" class="btn btn-ghost btn-sm">🔊 Sounds</button>
+          <button id="btn-setup-clear" class="btn btn-ghost btn-sm" title="Discard this setup and start from a blank one">↺ Clear Setup</button>
           <button id="btn-start-game" class="btn btn-primary btn-lg">▶ Start Game</button>
         </div>
       </header>
@@ -108,13 +109,14 @@
             <div>
               <h3>Blinds &amp; Breaks Schedule</h3>
               <p id="setup-timeline-summary" class="muted small"></p>
+              <ul id="setup-timeline-issues" class="timeline-issues hidden" role="alert"></ul>
             </div>
             <div class="preset-bar">
               <select id="select-preset" class="input input-sm" title="Load preset"></select>
               <button id="btn-save-preset" class="btn btn-secondary btn-sm" title="Save current schedule as preset">Save Preset</button>
               <button id="btn-delete-preset" class="btn btn-ghost btn-sm hidden" title="Delete selected custom preset">🗑</button>
-              <button id="btn-export-json" class="btn btn-ghost btn-sm" title="Export schedule JSON">Export</button>
-              <label class="btn btn-ghost btn-sm file-btn" title="Import schedule JSON">
+              <button id="btn-export-json" class="btn btn-ghost btn-sm" title="Export tournament setup (settings, players, schedule) as JSON">Export</button>
+              <label class="btn btn-ghost btn-sm file-btn" title="Import a tournament setup exported from Blindson">
                 Import <input id="input-import-json" type="file" accept=".json,application/json" hidden />
               </label>
             </div>
@@ -132,6 +134,12 @@
               </label>
             </div>
             <div class="schedule-quick-actions">
+              <div class="schedule-fill" title="Set the same time for every blind level (breaks keep theirs)">
+                <label for="input-fill-duration" class="small">Level time</label>
+                <input type="text" id="input-fill-duration" class="input input-sm input-num input-fill-duration" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4" value="15" aria-label="Minutes per level" />
+                <span class="small muted">min</span>
+                <button id="btn-fill-duration" class="btn btn-secondary btn-sm">Fill all</button>
+              </div>
               <button id="btn-add-level" class="btn btn-secondary btn-sm">+ Add Level</button>
               <button id="btn-add-break" class="btn btn-secondary btn-sm">+ Add Break</button>
               <button id="btn-reset-defaults" class="btn btn-ghost btn-sm">Reset Defaults</button>
@@ -172,9 +180,9 @@
                 <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-starting-stack" class="input" autocomplete="off" />
               </div>
 
-              <div class="form-field" id="field-bounty-value">
-                <label for="input-bounty-value">Bounty (per KO)</label>
-                <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-bounty-value" class="input" autocomplete="off" />
+              <div class="form-field" id="field-rebuy-stack">
+                <label for="input-rebuy-stack">Rebuy Stack (chips)</label>
+                <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-rebuy-stack" class="input" autocomplete="off" />
               </div>
 
               <div class="form-field">
@@ -187,6 +195,11 @@
                 <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-rebuy-cost" class="input" autocomplete="off" />
               </div>
 
+              <div class="form-field full" id="field-bounty-value">
+                <label for="input-bounty-value">Bounty (per KO)</label>
+                <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-bounty-value" class="input" autocomplete="off" />
+              </div>
+
               <div class="form-field full rebuy-progressive-field">
                 <label class="checkbox-label" for="chk-progressive-rebuy">
                   <input type="checkbox" id="chk-progressive-rebuy" />
@@ -195,6 +208,35 @@
                 <p id="progressive-rebuy-hint" class="muted small rebuy-progressive-hint hidden"></p>
               </div>
             </div>
+          </div>
+
+          <div class="panel" id="setup-payout-panel">
+            <div class="panel-header">
+              <div>
+                <h3>Prize Payouts</h3>
+                <p id="setup-payout-pool-note" class="muted small"></p>
+              </div>
+              <div class="split-presets">
+                <button type="button" class="btn btn-secondary btn-sm" data-setup-split-preset="standard">Standard %</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-setup-split-preset="sequential">1/2, 1/2 of rest…</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-setup-split-preset="equal">Equal Split</button>
+              </div>
+            </div>
+            <div class="form-row-inline payout-settings">
+              <label for="input-setup-paid-places">Paid places</label>
+              <input type="text" inputmode="numeric" pattern="[0-9]*" id="input-setup-paid-places" class="input input-sm input-num" autocomplete="off" maxlength="3" />
+              <label for="select-setup-rounding">Rounding</label>
+              <select id="select-setup-rounding" class="input input-sm">
+                <option value="0">Exact (2 decimals)</option>
+                <option value="1">Nearest 1</option>
+                <option value="5">Nearest 5</option>
+                <option value="10">Nearest 10</option>
+              </select>
+            </div>
+            <div id="setup-rules-list" class="finish-rules-list"></div>
+            <div id="setup-rules-status" class="split-status"></div>
+            <p id="setup-payout-warning" class="split-status warn hidden" role="status"></p>
+            <p class="muted small">This is the plan: places and split can still be changed when the tournament ends.</p>
           </div>
 
           <div class="panel">
@@ -247,6 +289,8 @@
         <div class="topbar-left">
           <span id="game-mode-badge" class="badge">TOURNAMENT</span>
           <span id="game-title-label" class="game-title">Home Poker Night</span>
+          <span id="status-save-warning" class="status-warning hidden" role="status" title="This browser is refusing to save (storage full or blocked). The game keeps running, but a reload or crash would lose it.">⚠ Not saving</span>
+          <span id="status-wake-warning" class="status-warning hidden" role="status" title="">🔅 Screen may sleep</span>
         </div>
 
         <div class="topbar-center">
@@ -268,7 +312,7 @@
         <div class="topbar-right">
           <button type="button" id="btn-game-theme" class="btn btn-ghost btn-sm theme-toggle-btn" data-theme-toggle data-theme-label="icon" title="Theme: Auto — click to switch" aria-label="Theme: Auto">🌓</button>
           <button type="button" id="btn-game-sound" class="btn btn-ghost btn-sm" title="Sound settings &amp; mute" aria-label="Sound settings">🔊</button>
-          <button type="button" id="btn-game-edit" class="btn btn-ghost btn-sm" title="Preview full blinds &amp; breaks schedule">📋 Schedule</button>
+          <button type="button" id="btn-game-edit" class="btn btn-ghost btn-sm" title="View or edit the blinds &amp; breaks schedule">📋 Schedule</button>
           <button type="button" id="btn-toggle-sidebar" class="btn btn-ghost btn-sm" title="Toggle Tournament Panel">👥 Players</button>
           <button type="button" id="btn-fullscreen" class="btn btn-ghost btn-sm" title="Toggle Fullscreen (F)" aria-label="Toggle Fullscreen" aria-pressed="false">⛶</button>
           <button type="button" id="btn-finish-game" class="btn btn-gold btn-sm">🏆 Finish / Prizes</button>
@@ -417,6 +461,7 @@
             </div>
             <div class="pool-meta-group" id="finish-pool-meta-1"></div>
           </div>
+          <p id="finish-plan-note" class="split-status warn hidden" role="status"></p>
 
           <div class="form-row-inline">
             <label for="input-paid-places"><strong>Number of paid places:</strong></label>
@@ -592,25 +637,28 @@
   </div>
 
   <!-- Live Schedule Preview Modal (Read-only text) -->
-  <div id="modal-schedule" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+  <div id="modal-schedule" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="live-schedule-title">
     <div class="modal-card modal-card-wide">
       <div class="modal-header">
         <div>
-          <h3>📋 Full Schedule Preview</h3>
+          <h3 id="live-schedule-title">📋 Schedule</h3>
           <p id="live-schedule-summary" class="muted small" style="margin:4px 0 0;"></p>
         </div>
         <button class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-schedule">✕</button>
       </div>
       <div class="modal-body">
+        <p class="muted small live-schedule-hint">Upcoming levels and breaks can be changed during the game; changes apply right away. Played rows and the current one are locked: use −1 / +1 min for the current one.</p>
+        <ul id="live-schedule-issues" class="timeline-issues hidden" role="alert"></ul>
         <div class="table-wrap modal-table-wrap">
-          <table class="schedule-table schedule-preview-table" id="live-schedule-table">
+          <table class="schedule-table" id="live-schedule-table">
             <thead>
               <tr>
                 <th>#</th>
-                <th>Blinds / Break</th>
+                <th>Small Blind</th>
+                <th>Big Blind</th>
                 <th class="col-ante">Ante</th>
-                <th>Duration</th>
-                <th>Status</th>
+                <th>Duration (min)</th>
+                <th>Order / Actions</th>
               </tr>
             </thead>
             <tbody id="live-schedule-body"></tbody>
@@ -618,6 +666,7 @@
         </div>
       </div>
       <div class="modal-footer">
+        <button type="button" id="btn-live-add-level" class="btn btn-secondary">+ Add Level</button>
         <button class="btn btn-primary" data-close-modal="modal-schedule">Close</button>
       </div>
     </div>
@@ -791,7 +840,56 @@
     </div>
   </div>
 
+  <!-- Saved game changed in another tab -->
+  <div id="modal-stale-tab" class="modal-backdrop hidden" role="alertdialog" aria-modal="true" aria-labelledby="stale-tab-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="stale-tab-title">Game Changed in Another Tab</h3>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin: 0;">This game was changed or replaced in another browser tab or window. This tab is paused and no longer saves, so it can't overwrite that game. Reload to continue with the latest saved game.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-stale-tab">View Only</button>
+        <button type="button" id="btn-stale-tab-reload" class="btn btn-primary">Reload</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm replacing a saved game -->
+  <div id="modal-confirm-new-game" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-new-game-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="confirm-new-game-title">Replace Saved Game?</h3>
+        <button type="button" class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-confirm-new-game" aria-label="Cancel">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin: 0;">Starting a new game will discard the saved game <strong id="confirm-new-game-name"></strong>. This cannot be undone.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-confirm-new-game">Keep Saved Game</button>
+        <button type="button" id="btn-confirm-new-game" class="btn btn-danger">Start New Game</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Save Preset Modal (replaces native window.prompt for mobile reliability) -->
+  <div id="modal-clear-setup" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clear-setup-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="clear-setup-title">Clear this setup?</h3>
+        <button type="button" class="btn btn-ghost btn-sm modal-close" data-close-modal="modal-clear-setup" aria-label="Cancel">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin: 0;">Settings, players, schedule and payout plan go back to the defaults. Saved presets and a saved game are not affected.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-clear-setup">Keep Setup</button>
+        <button type="button" id="btn-confirm-clear-setup" class="btn btn-danger">Clear Setup</button>
+      </div>
+    </div>
+  </div>
+
   <div id="modal-save-preset" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="save-preset-modal-title">
     <div class="modal-card">
       <div class="modal-header">

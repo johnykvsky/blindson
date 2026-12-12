@@ -68,22 +68,55 @@
     return str;
   }
 
+  // Typographic punctuation is mapped to plain equivalents; letters are kept as-is.
+  const PUNCTUATION_MAP = {
+    '\u2013': '-',
+    '\u2014': '-',
+    '\u2212': '-',
+    '\u2018': "'",
+    '\u2019': "'",
+    '\u201A': "'",
+    '\u2026': '...',
+    '\u00A0': ' ',
+  };
+
+  const UNICODE_PATTERNS = {
+    name: /[^\p{L}\p{M}\p{N} .'\-_#()]/gu,
+    name_list: /[^\p{L}\p{M}\p{N} .'\-_#(),;\n]/gu,
+    text: /[^\p{L}\p{M}\p{N} .,'\-_&#!?:/()+]/gu,
+  };
+
+  // Older engines without Unicode property escapes fall back to ASCII transliteration
+  let supportsUnicodeProps = true;
+  try {
+    new RegExp('\\p{L}', 'u');
+  } catch (err) {
+    supportsUnicodeProps = false;
+  }
+
   /**
-   * Strict character filter after ASCII transliteration.
+   * Strict character filter. Letters, combining marks and digits from any script are
+   * allowed (so names like "Łukasz", "Дмитрий" or "李雷" survive); markup characters,
+   * control characters and other symbols are removed.
    * mode:
    * - 'name':       player names (letters, digits, space, . ' - _ # ( ))
    * - 'name_list':  setup player paste field (same as 'name' plus , ; \n delimiters)
    * - 'text':       tournament name, preset name, break label/note
    */
   function stripUnsafeChars(raw, mode) {
-    const ascii = transliterateToAscii(raw);
-    if (mode === 'name') {
-      return ascii.replace(/[^A-Za-z0-9 .'\-_#()]/g, '');
+    const key = mode === 'name' ? 'name' : mode === 'name_list' || mode === true ? 'name_list' : 'text';
+    if (!supportsUnicodeProps) {
+      const ascii = transliterateToAscii(raw);
+      if (key === 'name') return ascii.replace(/[^A-Za-z0-9 .'\-_#()]/g, '');
+      if (key === 'name_list') return ascii.replace(/[^A-Za-z0-9 .'\-_#(),;\n]/g, '');
+      return ascii.replace(/[^A-Za-z0-9 .,'\-_&#!?:/()+]/g, '');
     }
-    if (mode === 'name_list' || mode === true) {
-      return ascii.replace(/[^A-Za-z0-9 .'\-_#(),;\n]/g, '');
-    }
-    return ascii.replace(/[^A-Za-z0-9 .,'\-_&#!?:/()+]/g, '');
+    let str = String(raw == null ? '' : raw);
+    if (typeof str.normalize === 'function') str = str.normalize('NFC');
+    str = str.replace(/[\u2013\u2014\u2212\u2018\u2019\u201A\u2026\u00A0]/g, function (ch) {
+      return PUNCTUATION_MAP[ch] || '';
+    });
+    return str.replace(UNICODE_PATTERNS[key], '');
   }
 
   function sanitizeText(raw, maxLen, mode) {
@@ -178,7 +211,11 @@
       rebuyCost: 10,
       progressiveRebuy: false,
       startingStack: 1000,
+      rebuyStack: 1000, // chips received per rebuy (synced with starting stack until changed)
       warnBeforeBlindsUp: true, // 5s warning before blinds go up (enabled by default)
+      // Planned prize split, used to start the Finish wizard (still editable there).
+      // rules: one { type, value } per paid place; empty = standard split.
+      payout: { paidPlaces: 5, roundingStep: 10, rules: [] },
       timeline: createDefaultTimeline(),
     };
   }
@@ -219,11 +256,14 @@
   }
 
   Blindson.Defaults = {
-    APP_VERSION: 'v0.0.5',
+    APP_VERSION: 'v0.1.0',
     STORAGE_KEY_STATE: 'blindson_active_state_v1',
     STORAGE_KEY_PRESETS: 'blindson_custom_presets_v1',
     STORAGE_KEY_AUDIO: 'blindson_audio_prefs_v1',
     STORAGE_KEY_THEME: 'blindson_theme_v1',
+    STORAGE_KEY_TIPS: 'blindson_tips_v1',
+    // Unfinished setups (before Start Game), one per mode; never the saved game
+    STORAGE_KEY_SETUP_DRAFT: 'blindson_setup_draft_v1',
     TEXT_LIMITS: TEXT_LIMITS,
     BREAK_NOTES: BREAK_NOTES,
     transliterateToAscii: transliterateToAscii,
