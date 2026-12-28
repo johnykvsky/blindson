@@ -309,6 +309,7 @@
         return -1;
       }
       const tr = document.createElement('tr');
+      tr.setAttribute('data-row-id', itemId);
       if (item.type === 'break') tr.classList.add('break-row');
       if (idx === highlightIndex) tr.classList.add('current-live-row');
 
@@ -826,7 +827,7 @@
 
     let addedCount = 0;
     const duplicates = [];
-    const seenDupKeys = {};
+    const seenDupKeys = Object.create(null);
 
     names.forEach(function (name) {
       if (Store.hasPlayerName(name)) {
@@ -896,16 +897,18 @@
     });
 
     // Mode switcher pills
-    document.getElementById('btn-switch-quick').addEventListener('click', function () {
-      Store.state.config.mode = 'quick';
-      Store.state.config.anteEnabled = false;
-      Store.state.config.bountyEnabled = false;
+    function switchMode(mode) {
+      if (Store.state.config.mode === mode) return;
+      const storeOnlyOnceEdited = Store.switchSetupMode(mode);
       renderSetupView();
+      if (storeOnlyOnceEdited) Store.markSetupUntouched();
+    }
+    document.getElementById('btn-switch-quick').addEventListener('click', function () {
+      switchMode('quick');
     });
 
     document.getElementById('btn-switch-tournament').addEventListener('click', function () {
-      Store.state.config.mode = 'tournament';
-      renderSetupView();
+      switchMode('tournament');
     });
 
     // Toggles

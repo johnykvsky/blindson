@@ -70,7 +70,7 @@
       }
     }
 
-    const seenIds = {};
+    const seenIds = Object.create(null);
     const result = [];
     let levelNum = 0;
     let breakNum = 0;
@@ -331,7 +331,8 @@
     };
     for (let i = 0; i < NUMERIC_SETTINGS.length; i++) {
       const key = NUMERIC_SETTINGS[i];
-      if (!isNonNegNumber(raw[key])) return { ok: false, error: 'Invalid value for settings.' + key };
+      // The app only works with whole amounts (and pays out a whole pool)
+      if (!isNonNegNumber(raw[key]) || !Number.isInteger(raw[key])) return { ok: false, error: 'Invalid value for settings.' + key };
       settings[key] = Math.min(Defaults.TEXT_LIMITS.maxBlindValue, raw[key]);
     }
     for (let i = 0; i < BOOLEAN_SETTINGS.length; i++) {
@@ -368,7 +369,7 @@
       return { ok: false, error: 'Too many players (max ' + MAX_IMPORTED_PLAYERS + ')' };
     }
     const players = [];
-    const seenNames = {};
+    const seenNames = Object.create(null);
     for (let i = 0; i < parsed.players.length; i++) {
       const p = parsed.players[i];
       if (!isPlainObject(p) || typeof p.name !== 'string') {
@@ -480,7 +481,7 @@
   }
 
   function sanitizeSavedPlayers(list) {
-    const seen = {};
+    const seen = Object.create(null);
     const out = [];
     (Array.isArray(list) ? list : []).forEach(function (raw) {
       if (!isPlainObject(raw) || !isSafeId(raw.id) || seen[raw.id]) return;
@@ -674,6 +675,8 @@
     readOnly: false,
     // Set while saving fails (storage full or blocked): a reload would lose the game
     saveFailed: false,
+    // Setup as it looked before the user touched it (see markSetupUntouched)
+    setupBaseline: null,
 
     subscribe: function (fn) {
       this.listeners.push(fn);
@@ -776,11 +779,28 @@
       }
     },
 
-    // Remember the setup being filled in (settings, players, schedule, payout plan)
+    _setupSnapshot: function () {
+      return JSON.stringify([this.state.config, this.state.players]);
+    },
+
+    // The setup on screen holds nothing worth keeping yet: don't store it until it changes
+    markSetupUntouched: function () {
+      this.setupBaseline = this._setupSnapshot();
+    },
+
+    isSetupUntouched: function () {
+      return this.setupBaseline !== null && this.setupBaseline === this._setupSnapshot();
+    },
+
+    /**
+     * Remember the setup being filled in (settings, players, schedule, payout plan).
+     * Returns false only when the browser refused to store it.
+     */
     saveSetupDraft: function () {
-      if (!this.state || this.state.status !== 'setup') return;
+      if (!this.state || this.state.status !== 'setup') return true;
       const mode = this.state.config.mode === 'quick' ? 'quick' : 'tournament';
       const drafts = this._readSetupDrafts();
+      if (!drafts[mode] && this.isSetupUntouched()) return true;
       drafts[mode] = {
         savedAt: Date.now(),
         config: this.state.config,
@@ -788,8 +808,52 @@
       };
       try {
         localStorage.setItem(Defaults.STORAGE_KEY_SETUP_DRAFT, JSON.stringify(drafts));
+        return true;
       } catch (err) {
         console.warn('Unable to save the setup draft:', err);
+        return false;
+      }
+    },
+
+    /**
+     * Switch the setup screen to the other mode. Each mode keeps its own unfinished
+     * setup: the current one is stored and the other one brought back. Without a stored
+     * one, what was entered so far carries over (a blank setup just becomes the other
+     * mode's blank setup). Returns true when the setup now shown needs no storing until
+     * it is edited (it is blank, or a copy of the stored one).
+     */
+    switchSetupMode: function (mode) {
+      const target = mode === 'quick' ? 'quick' : 'tournament';
+      if (this.state.config.mode === target) return false;
+      if (!this.saveSetupDraft()) {
+        // Nothing can be stored: keep everything in this one setup
+        this.state.config.mode = target;
+        return false;
+      }
+      if (this.restoreSetupDraft(target)) return false;
+      if (this.isSetupUntouched()) {
+        this.resetForMode(target);
+      } else {
+        this.state.config.mode = target;
+      }
+      return true;
+    },
+
+    // Countdown setting chosen on the home screen: for new games and unfinished setups
+    setWarnDefault: function (enabled) {
+      Blindson.Audio.setWarnDefault(enabled);
+      const drafts = this._readSetupDrafts();
+      const modes = Object.keys(drafts).filter(function (mode) {
+        return isPlainObject(drafts[mode]) && isPlainObject(drafts[mode].config);
+      });
+      if (modes.length === 0) return;
+      modes.forEach(function (mode) {
+        drafts[mode].config.warnBeforeBlindsUp = !!enabled;
+      });
+      try {
+        localStorage.setItem(Defaults.STORAGE_KEY_SETUP_DRAFT, JSON.stringify(drafts));
+      } catch (err) {
+        console.warn('Unable to update the setup draft:', err);
       }
     },
 
@@ -836,6 +900,7 @@
 
     resetForMode: function (mode) {
       const fresh = createEmptyState(mode);
+      if (Blindson.Audio) fresh.config.warnBeforeBlindsUp = Blindson.Audio.getWarnDefault();
       this.setState(fresh, 'reset', true);
     },
 
@@ -844,7 +909,26 @@
       try {
         const raw = localStorage.getItem(Defaults.STORAGE_KEY_PRESETS);
         const list = raw ? JSON.parse(raw) : [];
-        return Array.isArray(list) ? list : [];
+        // Skip damaged entries so they can't break the setup screen
+        return (Array.isArray(list) ? list : [])
+          .filter(function (p) {
+            return (
+              isPlainObject(p) &&
+              isSafeId(p.id) &&
+              Array.isArray(p.timeline) &&
+              p.timeline.some(function (it) { return isPlainObject(it) && it.type === 'level'; })
+            );
+          })
+          .map(function (p) {
+            return {
+              id: p.id,
+              name:
+                Defaults.sanitizeText(p.name, Defaults.TEXT_LIMITS.tournamentName, 'text') ||
+                'Custom Structure',
+              builtIn: false,
+              timeline: p.timeline,
+            };
+          });
       } catch (err) {
         return [];
       }
@@ -931,7 +1015,12 @@
       }).length;
       const dealer = this.getDealerPlayer();
       const extraEliminatedDealerSeat = dealer && dealer.status !== 'active' ? 1 : 0;
-      return Math.max(10, activeCount + extraEliminatedDealerSeat);
+      // Players keep their seats when others go out, so a seat above the active count
+      // (e.g. seat 12 with 9 left) still exists
+      const highestSeat = players.reduce(function (max, p) {
+        return p.status === 'active' ? Math.max(max, p.seat || 0) : max;
+      }, dealer ? this.state.config.dealerSeat || 0 : 0);
+      return Math.max(10, activeCount + extraEliminatedDealerSeat, highestSeat);
     },
 
     _getNextAvailableSeat: function (excludePlayerId) {
@@ -1006,7 +1095,13 @@
       );
       const seatedCount = targetPlayers.length + (dealer && !dealerInTarget ? 1 : 0);
       const tableSize = Math.max(10, seatedCount);
-      const dealerSeat = clampInt(cfg.dealerSeat, 1, tableSize, 5);
+      // A fixed dealer keeps their seat even if the rest now fit at a smaller table
+      const dealerSeat = clampInt(
+        cfg.dealerSeat,
+        1,
+        dealer ? Math.max(tableSize, this.getTableSeatCount(true)) : tableSize,
+        5
+      );
       cfg.dealerSeat = dealerSeat;
 
       const availableSeats = [];
@@ -1074,7 +1169,7 @@
         seatNumber,
         1,
         Math.max(
-          10,
+          this.getTableSeatCount(true),
           this.state.players.filter(function (p) {
             return p.status === 'active';
           }).length + (player.status !== 'active' ? 1 : 0)

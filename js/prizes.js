@@ -331,6 +331,28 @@
       roundedIndices.forEach(function (idx) {
         rawAmounts[idx] = rules[idx].type === 'remainder' ? 0 : roundToStep(exactAmounts[idx], step);
       });
+      // Shares that fit the pool must not outgrow it through rounding alone (e.g. three
+      // times 33.3% of 50 to the nearest 10): share out only the steps that fit
+      const roundedSum = roundedIndices.reduce(function (sum, idx) {
+        return sum + rawAmounts[idx];
+      }, 0);
+      if (
+        errors.length === 0 &&
+        totalExact <= pool + 0.005 &&
+        fixedSum + roundedSum > pool + 0.005
+      ) {
+        const unit = step > 0 ? step : 0.01;
+        const fits = Math.floor((pool - fixedSum) / unit + 1e-9);
+        const wanted = Math.round((totalExact - fixedSum) / unit);
+        apportionToStep(
+          rawAmounts,
+          exactAmounts,
+          roundedIndices,
+          round2(Math.max(0, Math.min(fits, wanted)) * unit),
+          step,
+          roundedIndices[roundedIndices.length - 1]
+        );
+      }
     }
 
     const totalAllocated = Math.round(rawAmounts.reduce(function (a, b) { return a + b; }, 0) * 100) / 100;

@@ -383,3 +383,23 @@ describe('import and browser storage', () => {
     assert.equal(storage.getItem('blindson_active_state_v1'), savedGame);
   });
 });
+
+describe('import edge cases', () => {
+  const app = useApp();
+
+  it('accepts names that match built-in object properties', () => {
+    const { B, Store } = app();
+    const file = B.State.buildSetupExport(Store.state);
+    file.players = [{ name: 'constructor', seat: 1 }, { name: '__proto__', seat: 2 }];
+    assert.equal(B.State.validateImportedSetup(file).ok, true);
+    file.players.push({ name: 'Constructor', seat: 3 });
+    assert.match(B.State.validateImportedSetup(file).error, /Duplicate/);
+  });
+
+  it('rejects amounts that are not whole numbers', () => {
+    const { B, Store } = app();
+    const file = B.State.buildSetupExport(Store.state);
+    file.settings.buyIn = 2.5;
+    assert.equal(B.State.validateImportedSetup(file).error, 'Invalid value for settings.buyIn');
+  });
+});

@@ -151,6 +151,7 @@ describe('Audio preferences', () => {
     assert.deepEqual(JSON.parse(app().storage.getItem('blindson_audio_prefs_v1')), {
       muted: true,
       volume: 0,
+      warnBeforeBlindsUp: true,
     });
   });
 });

@@ -107,7 +107,7 @@ Then open `http://localhost:8080` in your browser.
 
 | Key | Context | Action |
 | --- | --- | --- |
-| `Space` | Live Game | Pause / Resume timer |
+| `Space` | Live Game | Pause / Resume timer (also `Enter` when the clock is focused) |
 | `F` | Live Game | Toggle Fullscreen |
 | `Esc` | Anywhere | Close open modal |
 
@@ -121,7 +121,7 @@ blindson/
 ├── css/
 │   └── styles.css      # Auto/Light/Dark poker-table themes, responsive layout, clock states
 ├── js/
-│   ├── defaults.js     # App version (v0.1.0), default 10-level timeline, config factory, presets, storage keys
+│   ├── defaults.js     # App version (v0.1.1), default 10-level timeline, config factory, presets, storage keys
 │   ├── theme.js        # Auto/Light/Dark theme manager, OS color-scheme listener, persisted preference
 │   ├── state.js        # Central Store, timeline normalization, player/KO/stack-checkup/undo logic, metrics
 │   ├── audio.js        # Web Audio API synthesizer & persisted audio preferences

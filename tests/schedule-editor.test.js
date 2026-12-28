@@ -24,6 +24,9 @@ function fakeEl(tag) {
       return sel === 'input' ? el.inputs || [] : el.buttons || [];
     },
     getAttribute: (name) => (el.attrs || {})[name],
+    setAttribute(name, value) {
+      el.attrs = Object.assign({}, el.attrs, { [name]: value });
+    },
   };
   let html = '';
   Object.defineProperty(el, 'innerHTML', {

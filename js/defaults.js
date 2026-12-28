@@ -256,7 +256,7 @@
   }
 
   Blindson.Defaults = {
-    APP_VERSION: 'v0.1.0',
+    APP_VERSION: 'v0.1.1',
     STORAGE_KEY_STATE: 'blindson_active_state_v1',
     STORAGE_KEY_PRESETS: 'blindson_custom_presets_v1',
     STORAGE_KEY_AUDIO: 'blindson_audio_prefs_v1',

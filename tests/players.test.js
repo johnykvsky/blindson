@@ -330,3 +330,28 @@ describe('break stack checkups', () => {
     assert.deepEqual(Store.getOrderedStackCheckups().map((c) => c.breakId), ['brk-gone']);
   });
 });
+
+describe('fixed dealer in a seat above the active player count', () => {
+  const app = useApp();
+
+  it('keeps seat 12 when players go out, on re-saving, shuffling and re-entry', () => {
+    const Store = setup(app, 'ABCDEFGHIJKL'.split(''));
+    const dealer = () => byName(Store, 'L');
+    Store.setDealer(dealer().id, 12);
+    ['A', 'B', 'C'].forEach((n) => Store.markPlayerOut(byName(Store, n).id));
+    assert.equal(Store.getTableSeatCount(true), 12);
+
+    Store.setDealer(dealer().id, 12);
+    assert.equal(dealer().seat, 12);
+
+    Store.shuffleActiveSeats();
+    assert.equal(dealer().seat, 12);
+    const taken = Store.state.players.filter((p) => p.status === 'active').map((p) => p.seat);
+    assert.equal(new Set(taken).size, 9);
+
+    Store.markPlayerOut(dealer().id);
+    Store.recordRebuy(dealer().id);
+    assert.equal(dealer().seat, 12);
+    assert.equal(Store.state.config.dealerSeat, 12);
+  });
+});

@@ -765,6 +765,44 @@
     renderLiveScheduleSummary();
   }
 
+  // Redraw the open editor because the game moved on (e.g. next level), keeping the
+  // cell being typed in, unless its row just got locked
+  function refreshLiveSchedule() {
+    const tbody = document.getElementById('live-schedule-body');
+    const active = document.activeElement;
+    const row = active && tbody.contains(active) ? active.closest('tr') : null;
+    const field = row ? active.getAttribute('data-field') : null;
+    if (!field || active.type !== 'text') {
+      renderLiveSchedulePreview();
+      return;
+    }
+
+    const rowId = row.getAttribute('data-row-id');
+    function savedValue() {
+      const item = Store.state.config.timeline.find(function (x) { return x.id === rowId; });
+      return item ? String(item[field]) : '';
+    }
+    const typed = active.value;
+    const selStart = active.selectionStart;
+    const selEnd = active.selectionEnd;
+    // Removing a focused input fires "change": don't let it store a half-typed value
+    active.value = savedValue();
+    renderLiveSchedulePreview();
+
+    const newRow = Array.prototype.find.call(tbody.rows, function (tr) {
+      return tr.getAttribute('data-row-id') === rowId;
+    });
+    const inp = newRow && newRow.querySelector('[data-field="' + field + '"]');
+    if (!inp || inp.disabled) return;
+    inp.focus();
+    inp.value = typed;
+    inp.setSelectionRange(selStart, selEnd);
+    // Text put back by script doesn't fire "change" on its own when leaving the cell
+    inp.addEventListener('blur', function () {
+      if (inp.value !== savedValue()) inp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+
   function openLiveScheduleModal() {
     renderLiveSchedulePreview();
     Util.openModal('modal-schedule');
@@ -1461,7 +1499,7 @@
         const schedModal = document.getElementById('modal-schedule');
         // The editor redraws itself after its own edits (keeps focus while typing)
         if (reason !== 'schedule_edit' && schedModal && !schedModal.classList.contains('hidden')) {
-          renderLiveSchedulePreview();
+          refreshLiveSchedule();
         }
       }
     });

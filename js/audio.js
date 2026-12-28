@@ -7,6 +7,8 @@
   let ctx = null;
   let muted = false;
   let volume = 0.75;
+  // Default for new games; each game keeps its own setting
+  let warnBeforeBlindsUp = true;
 
   function loadPrefs() {
     try {
@@ -14,6 +16,9 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (typeof parsed.muted === 'boolean') muted = parsed.muted;
+        if (typeof parsed.warnBeforeBlindsUp === 'boolean') {
+          warnBeforeBlindsUp = parsed.warnBeforeBlindsUp;
+        }
         if (typeof parsed.volume === 'number') {
           volume = Math.min(1, Math.max(0, parsed.volume));
         }
@@ -27,7 +32,11 @@
     try {
       localStorage.setItem(
         Defaults.STORAGE_KEY_AUDIO,
-        JSON.stringify({ muted: muted, volume: volume })
+        JSON.stringify({
+          muted: muted,
+          volume: volume,
+          warnBeforeBlindsUp: warnBeforeBlindsUp,
+        })
       );
     } catch (err) {
       // ignore
@@ -97,6 +106,15 @@
     setVolume: function (val) {
       volume = Math.min(1, Math.max(0, Number(val) || 0));
       if (volume > 0 && muted) muted = false;
+      savePrefs();
+    },
+
+    getWarnDefault: function () {
+      return warnBeforeBlindsUp;
+    },
+
+    setWarnDefault: function (val) {
+      warnBeforeBlindsUp = !!val;
       savePrefs();
     },
 

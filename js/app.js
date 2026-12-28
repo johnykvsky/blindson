@@ -13,6 +13,13 @@
     if (viewId !== 'view-game' && Blindson.UIGame && Blindson.UIGame.exitFullscreen) {
       Blindson.UIGame.exitFullscreen();
     }
+    if (viewId === 'view-home' && Store.readOnly) {
+      // Leaving a game another tab took over: drop the outdated copy, so this tab can
+      // save again when it opens the current game or starts a new one
+      Timer.stopCompletely();
+      Store.resetForMode('tournament');
+      Store.readOnly = false;
+    }
     activeView = viewId;
     document.querySelectorAll('.view').forEach(function (v) {
       v.classList.toggle('active', v.id === viewId);
@@ -69,7 +76,10 @@
     const volPct = Math.round(Audio.getVolume() * 100);
     document.getElementById('range-sound-volume').value = String(volPct);
     document.getElementById('lbl-sound-volume').textContent = volPct + '%';
-    document.getElementById('chk-sound-warn-blinds').checked = !!Store.state.config.warnBeforeBlindsUp;
+    document.getElementById('chk-sound-warn-blinds').checked =
+      activeView === 'view-home'
+        ? Audio.getWarnDefault()
+        : !!Store.state.config.warnBeforeBlindsUp;
     Util.openModal('modal-sound');
   }
 
@@ -88,6 +98,11 @@
     });
 
     document.getElementById('chk-sound-warn-blinds').addEventListener('change', function (e) {
+      if (activeView === 'view-home') {
+        // No game on screen: this is the default for the next one
+        Store.setWarnDefault(e.target.checked);
+        return;
+      }
       Store.state.config.warnBeforeBlindsUp = e.target.checked;
       Store.save();
       if (activeView === 'view-setup') Store.saveSetupDraft();
@@ -150,12 +165,15 @@
       }
 
       if (activeView === 'view-game') {
-        if (e.code === 'Space') {
+        // Leave browser shortcuts such as Ctrl+F alone
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const onClock = e.target === document.getElementById('clock-stage');
+        if (e.code === 'Space' || (e.key === 'Enter' && onClock)) {
           e.preventDefault();
-          Timer.togglePause();
+          if (!e.repeat) Timer.togglePause(); // holding the key toggles once
         } else if (e.key === 'f' || e.key === 'F') {
           e.preventDefault();
-          document.getElementById('btn-fullscreen').click();
+          if (!e.repeat) document.getElementById('btn-fullscreen').click();
         }
       }
     });
@@ -210,6 +228,8 @@
       showView('view-setup');
       if (restored) {
         Util.toast('Restored your unfinished setup ("Clear Setup" starts from scratch)');
+      } else {
+        Store.markSetupUntouched();
       }
     }
 
@@ -236,6 +256,9 @@
     });
 
     document.getElementById('btn-discard-saved').addEventListener('click', function () {
+      // Also forget the copy in memory: it would be saved again when the page closes
+      Timer.stopCompletely();
+      Store.resetForMode('tournament');
       Store.clearSaved();
       renderHomeResumeBanner();
       Util.toast('Discarded saved game');
@@ -275,6 +298,7 @@
       Store.clearSetupDraft(mode);
       Store.resetForMode(mode);
       Blindson.UISetup.render();
+      Store.markSetupUntouched();
       Util.toast('Setup cleared');
     });
 
@@ -306,7 +330,8 @@
 
     document.getElementById('btn-new-game-after-finish').addEventListener('click', function () {
       Timer.stopCompletely();
-      Store.clearSaved();
+      // After another tab took over, the saved game is that tab's: leave it alone
+      if (!Store.readOnly) Store.clearSaved();
       Store.resetForMode('tournament');
       showView('view-home');
       Util.toast('Ready for a new game!');

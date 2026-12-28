@@ -273,3 +273,38 @@ describe('planWarnings', () => {
     assert.match(msg, /Fixed amounts stay the same/);
   });
 });
+
+describe('rounding never outgrows the pool', () => {
+  const app = useApp();
+
+  it('shares just under 100% still fit after rounding', () => {
+    const { calculatePrizeSplit } = app().B.Prizes;
+    const rules = [1, 2, 3].map(() => ({ type: 'percent_total', value: '33.3' }));
+    for (const [pool, expected] of [[50, [20, 20, 10]], [100, [30, 30, 30]], [200, [70, 70, 60]]]) {
+      const res = calculatePrizeSplit(pool, rules, 10);
+      assert.deepEqual(plain(res.errors), []);
+      assert.deepEqual(plain(res.amounts), expected);
+    }
+  });
+
+  it('shares that really exceed the pool are still an error', () => {
+    const { calculatePrizeSplit } = app().B.Prizes;
+    const rules = [1, 2].map(() => ({ type: 'percent_total', value: '60' }));
+    assert.equal(calculatePrizeSplit(100, rules, 10).errors.length, 1);
+  });
+
+  it('holds for many pools, splits and roundings', () => {
+    const { calculatePrizeSplit } = app().B.Prizes;
+    for (const pct of [7, 14.2, 16.6, 24.9, 33.3, 49.9]) {
+      const rules = Array.from({ length: Math.floor(100 / pct) }, () => ({ type: 'percent_total', value: String(pct) }));
+      for (const step of [0, 1, 5, 10]) {
+        for (let pool = 1; pool <= 300; pool += 7) {
+          const res = calculatePrizeSplit(pool, rules, step);
+          assert.deepEqual(plain(res.errors), [], `${pct}% of ${pool}, step ${step}`);
+          assert.ok(res.totalAllocated <= pool + 0.001);
+          for (let i = 1; i < rules.length; i++) assert.ok(res.amounts[i] <= res.amounts[i - 1]);
+        }
+      }
+    }
+  });
+});
